@@ -31,8 +31,6 @@ Calls: tiers/tier0..1, token_counter.count_tokens,
 #   tier0d and tier1. Conversation-level compaction belongs in block_tower/.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 import subprocess
@@ -169,7 +167,7 @@ class ContextOptimizer:
         # run_in_executor wraps the synchronous build() to avoid blocking the loop.
         if settings.repo_index_enabled:
             try:
-                from .repo_index import RepoIndex  # noqa: PLC0415
+                from .repo_index import RepoIndex
 
                 repo_root = _resolve_repo_root(settings)
                 loop = asyncio.get_running_loop()
@@ -311,8 +309,8 @@ class ContextOptimizer:
         # Block tower module resets — keep optional so a partially-loaded
         # package (e.g. running tests on a subset) doesn't crash on import.
         try:
-            from .block_tower import sealer, selector  # noqa: PLC0415
-            from .block_tower.store import BlockStore  # noqa: PLC0415
+            from .block_tower import sealer, selector
+            from .block_tower.store import BlockStore
 
             sealer.reset_for_test()
             selector.reset_for_test()
@@ -337,14 +335,14 @@ async def _apply_block_tower(
     `raw_messages` is used only to derive a stable session_key from the
     first user message; all sealing and tail trimming happens against `msgs`.
     """
-    from .block_tower import (  # noqa: PLC0415
+    from .block_tower import (
         BlockStore,
         derive_session_key,
         schedule_seal_if_due,
         seal_sync,
         select_blocks,
     )
-    from .block_tower.store import resolve_storage_dir  # noqa: PLC0415
+    from .block_tower.store import resolve_storage_dir
 
     repo_root = _resolve_repo_root(settings)
     storage_dir = resolve_storage_dir(repo_root, settings.block_storage_dir)

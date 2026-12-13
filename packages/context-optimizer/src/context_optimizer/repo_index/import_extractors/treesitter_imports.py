@@ -17,8 +17,6 @@ WHY a single walker rather than per-language modules:
     the table-driven walker covers JS/TS/Go/Rust/Ruby/Java/C#/C/C++ in one place.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from functools import partial
 

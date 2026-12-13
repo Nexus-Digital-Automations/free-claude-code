@@ -34,8 +34,6 @@ Calls: BlockStore.seal, OllamaSupervisor.ensure_ready, AsyncOpenAI.
 # should_seal.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from typing import TYPE_CHECKING
@@ -67,7 +65,7 @@ _background_tasks: set[asyncio.Task] = set()
 def should_seal(
     tail: list[dict],
     requests_since_last_seal: int,
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> bool:
     """Mathematical seal-eligibility check.
 
@@ -98,7 +96,7 @@ def should_seal(
 def schedule_seal_if_due(
     store: BlockStore,
     messages: list[dict],
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> None:
     """Fire-and-forget background seal of the current uncompacted tail.
 
@@ -152,7 +150,7 @@ async def _run_seal(
     store: BlockStore,
     tail_start: int,
     tail: list[dict],
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> None:
     try:
         result = await _compact_tail(tail, settings)
@@ -175,7 +173,7 @@ async def _run_seal(
 async def seal_sync(
     store: BlockStore,
     messages: list[dict],
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> bool:
     """Block until the uncompacted tail is sealed. Used as the cold-start
     emergency safety net when token count exceeds the hard threshold.
@@ -213,7 +211,7 @@ async def seal_sync(
             _compact_tail(tail, settings),
             timeout=_SYNC_SEAL_TIMEOUT_SECONDS,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "BLOCK_TOWER: seal_sync timeout session={} timeout={}s",
             store.session_key[:7],
@@ -254,9 +252,9 @@ def _back_off(store: BlockStore) -> bool:
 
 async def _compact_tail(
     tail: list[dict],
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> tuple[str, str] | None:
-    from ..ollama_supervisor import OllamaSupervisor  # noqa: PLC0415 — lazy import keeps cold path light
+    from ..ollama_supervisor import OllamaSupervisor
 
     if not await OllamaSupervisor.ensure_ready(settings):
         logger.warning("BLOCK_TOWER: ollama not ready, skipping seal")
@@ -275,7 +273,7 @@ async def _compact_tail(
             resp = await client.chat.completions.create(
                 model=settings.ollama_model,
                 messages=[{"role": "user", "content": prompt}],
-                # 1.5× the body target gives Ollama room for the header section
+                # 1.5x the body target gives Ollama room for the header section
                 # plus delimiter overhead; tighter caps cut bodies mid-sentence.
                 max_tokens=int(settings.block_target_summary_tokens * 1.5) + 200,
                 temperature=settings.compaction_temperature,

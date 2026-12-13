@@ -9,8 +9,6 @@ Called by: tiers/tier0.py, block_tower/session_key.py, block_tower/selector.py.
 Calls: stdlib only (hashlib, re).
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 from typing import Any

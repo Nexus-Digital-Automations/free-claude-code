@@ -7,8 +7,6 @@ gating, system/last-user definer protection, idempotence, determinism, and
 structural-field integrity. Pure-Python; no Ollama/network dependencies.
 """
 
-from __future__ import annotations
-
 import tiktoken
 
 from context_optimizer.settings import ContextOptimizerSettings

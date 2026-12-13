@@ -18,8 +18,6 @@ sidecar outage degrades to "no tool-output compression this request" rather
 than a broken request. Counterpart upstream: packages/headroom ``/v1/compress``.
 """
 
-from __future__ import annotations
-
 import httpx
 from loguru import logger
 

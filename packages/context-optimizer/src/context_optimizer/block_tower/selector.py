@@ -29,8 +29,6 @@ Calls: prompts.build_select_prompt / parse_select_response,
 # @stable — optimizer.py depends on select_blocks.
 """
 
-from __future__ import annotations
-
 from collections import OrderedDict
 from typing import TYPE_CHECKING
 
@@ -51,14 +49,14 @@ _SELECTION_CACHE_MAX = 50
 # session_key -> (cache_key -> selected_indices)
 # Per-session OrderedDict so an LRU eviction in one session can't
 # starve another session's hot pattern.
-_selection_cache: dict[str, "OrderedDict[str, list[int]]"] = {}
+_selection_cache: dict[str, OrderedDict[str, list[int]]] = {}
 
 
 async def select_blocks(
     blocks: list[BlockHandle],
     current_user_text: str,
     session_key: str,
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> list[BlockHandle]:
     """Return the BlockHandles to include in this request's prefix.
 
@@ -96,9 +94,9 @@ async def select_blocks(
 async def _ask_ollama(
     blocks: list[BlockHandle],
     current_user_text: str,
-    settings: "ContextOptimizerSettings",
+    settings: ContextOptimizerSettings,
 ) -> list[int] | None:
-    from ..ollama_supervisor import OllamaSupervisor  # noqa: PLC0415 — lazy import keeps cold path light
+    from ..ollama_supervisor import OllamaSupervisor
 
     if not await OllamaSupervisor.ensure_ready(settings):
         logger.warning("BLOCK_TOWER: ollama not ready, falling back to include-all")

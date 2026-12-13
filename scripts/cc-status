@@ -2,7 +2,7 @@
 # Owns: reporting current cc mode, whether the proxy server is reachable, and
 #       which provider/model the proxy is configured to use.
 # Does NOT own: changing mode (cc-set-api-mode.sh), changing provider (cc-provider.sh),
-#               or starting the server (start.sh).
+#               or starting the server (fcc-server).
 # Called by: the /cc-status slash command and the user from the shell.
 # Calls:     curl (health probe), jq (reads settings.json for mode).
 set -euo pipefail
@@ -12,19 +12,9 @@ readonly PROXY_HOST="${HOST:-127.0.0.1}"
 readonly PROXY_PORT="${PORT:-8082}"
 readonly PROXY_BASE_URL="http://$PROXY_HOST:$PROXY_PORT"
 
-# Resolve the project's .env from this script's location, walking through any
-# symlink installed in ~/.local/bin so the path lands in the real repo.
-repo_root() {
-    local source="${BASH_SOURCE[0]}"
-    while [[ -L "$source" ]]; do
-        local dir
-        dir="$(cd -P "$(dirname "$source")" && pwd)"
-        source="$(readlink "$source")"
-        [[ "$source" != /* ]] && source="$dir/$source"
-    done
-    cd -P "$(dirname "$source")/.." && pwd
-}
-ENV_FILE="$(repo_root)/.env"
+# Upstream keeps live configuration in its managed env file; the repository
+# .env is only imported once, on first run.
+ENV_FILE="${FCC_MANAGED_ENV_FILE:-$HOME/.fcc/.env}"
 
 read_env_value() {
     local key="$1"

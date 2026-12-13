@@ -5,8 +5,6 @@ Called by: all repo_index modules (tagger, ranker, embedder, index, cache_stats)
 Calls: stdlib only (dataclasses, collections).
 """
 
-from __future__ import annotations
-
 from collections import namedtuple
 from dataclasses import dataclass
 from typing import Any

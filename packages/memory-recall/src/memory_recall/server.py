@@ -16,8 +16,6 @@ verify each hit is still applicable, especially for plans dated months
 ago. We surface `created_at` and `status` in every hit to make that easy.
 """
 
-from __future__ import annotations
-
 import asyncio
 from dataclasses import asdict
 from pathlib import Path

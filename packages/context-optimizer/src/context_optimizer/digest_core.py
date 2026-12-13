@@ -18,11 +18,10 @@ State diagram (per process, single asyncio loop):
 # @stable — tier0b, test-digester, memory-recall depend on digest()'s signature.
 """
 
-from __future__ import annotations
-
 import hashlib
 from collections import OrderedDict
-from typing import Callable, Protocol
+from collections.abc import Callable
+from typing import Protocol
 
 from loguru import logger
 from openai import AsyncOpenAI

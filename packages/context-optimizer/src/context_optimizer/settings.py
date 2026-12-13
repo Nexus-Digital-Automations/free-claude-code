@@ -7,8 +7,6 @@ needed by callers any more).
 Called by: optimizer.py, ollama_supervisor.py, block_tower/*.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 
 

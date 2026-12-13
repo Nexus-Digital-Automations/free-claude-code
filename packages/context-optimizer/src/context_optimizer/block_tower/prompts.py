@@ -16,10 +16,7 @@ or response application.
 Called by: sealer.py, selector.py.
 """
 
-from __future__ import annotations
-
 from .._core import render_content
-
 
 _SEAL_TEMPLATE = """\
 You are compacting a contiguous segment of an AI coding assistant

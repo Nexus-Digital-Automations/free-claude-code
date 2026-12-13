@@ -1,24 +1,25 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 import httpx
 import pytest
 
+from free_claude_code.core.json_types import JsonObject
 from smoke.lib.local_providers import first_local_provider_model_id
 
 
 @dataclass(slots=True)
 class FakeResponse:
     status_code: int
-    payload: dict
+    payload: JsonObject
     text: str = ""
 
-    def json(self) -> dict:
+    def json(self) -> JsonObject:
         return self.payload
 
 
-def test_local_provider_openai_models_returns_first_id(monkeypatch) -> None:
+def test_local_provider_openai_models_returns_first_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[tuple[str, float]] = []
 
     def fake_get(url: str, *, timeout: float) -> FakeResponse:
@@ -37,25 +38,36 @@ def test_local_provider_openai_models_returns_first_id(monkeypatch) -> None:
     assert calls == [("http://127.0.0.1:1234/v1/models", 1.5)]
 
 
-def test_local_provider_ollama_tags_returns_first_name(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("provider", "port", "model_id"),
+    [
+        ("llamacpp", 8080, "local-model"),
+        ("ollama", 11434, "llama3.1"),
+    ],
+)
+def test_local_provider_root_url_targets_openai_v1_models(
+    monkeypatch: pytest.MonkeyPatch, provider: str, port: int, model_id: str
+) -> None:
     def fake_get(url: str, *, timeout: float) -> FakeResponse:
-        assert url == "http://127.0.0.1:11434/api/tags"
+        assert url == f"http://127.0.0.1:{port}/v1/models"
         assert timeout == 1.5
-        return FakeResponse(200, {"models": [{"name": "llama3.1"}]})
+        return FakeResponse(200, {"data": [{"id": model_id}]})
 
     monkeypatch.setattr("smoke.lib.local_providers.httpx.get", fake_get)
 
     assert (
         first_local_provider_model_id(
-            "ollama",
-            "http://127.0.0.1:11434",
+            provider,
+            f"http://127.0.0.1:{port}",
             timeout_s=45,
         )
-        == "llama3.1"
+        == model_id
     )
 
 
-def test_local_provider_not_running_is_missing_env_skip(monkeypatch) -> None:
+def test_local_provider_not_running_is_missing_env_skip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def fake_get(url: str, *, timeout: float) -> FakeResponse:
         raise httpx.ConnectError("refused")
 
@@ -71,7 +83,9 @@ def test_local_provider_not_running_is_missing_env_skip(monkeypatch) -> None:
     assert "missing_env: llamacpp local server is not running" in str(excinfo.value)
 
 
-def test_local_provider_empty_model_list_is_missing_env_skip(monkeypatch) -> None:
+def test_local_provider_empty_model_list_is_missing_env_skip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def fake_get(url: str, *, timeout: float) -> FakeResponse:
         return FakeResponse(200, {"data": []})
 

@@ -11,15 +11,13 @@ loaded). build() is synchronous so callers can wrap it in run_in_executor withou
 loop inside the thread.
 """
 
-from __future__ import annotations
-
 import hashlib
 import os
 import subprocess
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 from loguru import logger
@@ -258,7 +256,7 @@ class RepoIndex:
             top_n=len(top_files),
             ranked_files=top_files,
             chunks=[],  # populated in save_index via chunks list
-            build_timestamp_utc=datetime.now(timezone.utc).isoformat(),
+            build_timestamp_utc=datetime.now(UTC).isoformat(),
             embedding_model=settings.repo_index_embedding_model,
         )
         embedder.save_index(

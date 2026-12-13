@@ -48,8 +48,6 @@ Calls: token_counter._get_encoder for the configured tokenizer.
 # @stable
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterator
 from typing import Any
 

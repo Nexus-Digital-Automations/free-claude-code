@@ -9,17 +9,15 @@ Index files per commit (all written atomically via tmp+rename):
   .context/repo-<hash>.npy   — float32 embedding matrix, unit-normalised, shape (N, dim)
   .context/repo-<hash>.json  — IndexManifest including full chunk text for reload
 
-WHY flat numpy search: 5-10K chunks × 384-dim × float32 = ~20MB, cosine search < 10ms on CPU.
+WHY flat numpy search: 5-10K chunks x 384-dim x float32 = ~20MB, cosine search < 10ms on CPU.
 FAISS adds a C++ build step and approximate-NN tradeoffs we don't need at this scale.
 """
-
-from __future__ import annotations
 
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 from loguru import logger

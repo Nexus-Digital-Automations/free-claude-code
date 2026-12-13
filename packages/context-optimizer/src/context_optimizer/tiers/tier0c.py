@@ -23,8 +23,6 @@ Calls: prompts.build_digest_prompt/parse_digest_response,
 # @stable — optimizer.py depends on apply()'s signature.
 """
 
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import json
@@ -176,7 +174,7 @@ async def _digest_misses(
             asyncio.gather(*coros, return_exceptions=False),
             timeout=settings.tier0c_digest_timeout_seconds,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "CONTEXT_OPT: tier0c batch_timeout misses={} timeout_s={}",
             len(miss_indices),

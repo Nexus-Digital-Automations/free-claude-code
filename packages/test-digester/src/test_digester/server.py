@@ -10,8 +10,6 @@ Called by: MCP client (Claude Code harness) over stdio.
 Calls: runner.run_pytest, digest.digest_failure_body.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 from typing import Annotated, Any

@@ -1,22 +1,20 @@
-from __future__ import annotations
-
 import time
 
 import httpx
 import pytest
 
-from core.anthropic.stream_contracts import (
-    assert_anthropic_stream_contract,
-    text_content,
-    thinking_content,
-)
-from smoke.lib.config import ProviderModel, SmokeConfig, auth_headers
+from smoke.lib.config import ProviderModel, SmokeConfig
 from smoke.lib.e2e import ProviderMatrixDriver
-from smoke.lib.http import collect_message_stream, message_payload
+from smoke.lib.http import collect_message_stream, conversation_headers, message_payload
 from smoke.lib.server import start_server
 from smoke.lib.skips import (
     skip_if_upstream_unavailable_events,
     skip_if_upstream_unavailable_exception,
+)
+from tests.stream_contracts import (
+    assert_anthropic_stream_contract,
+    text_content,
+    thinking_content,
 )
 
 pytestmark = [pytest.mark.live, pytest.mark.smoke_target("providers")]
@@ -40,7 +38,13 @@ def test_mixed_provider_model_mapping_when_configured(
         pytest.skip("configure MODEL_* with at least two provider prefixes")
 
     sources = {provider_model.source for provider_model in models}
-    assert sources <= {"MODEL", "MODEL_OPUS", "MODEL_SONNET", "MODEL_HAIKU"}
+    assert sources <= {
+        "MODEL",
+        "MODEL_FABLE",
+        "MODEL_OPUS",
+        "MODEL_SONNET",
+        "MODEL_HAIKU",
+    }
     assert len(providers) >= 2
 
 
@@ -93,7 +97,7 @@ def test_client_disconnect_mid_stream_does_not_crash_server(
         with httpx.stream(
             "POST",
             f"{server.base_url}/v1/messages",
-            headers=auth_headers(),
+            headers=conversation_headers(),
             json=message_payload(smoke_config.prompt, model="fcc-smoke-default"),
             timeout=smoke_config.timeout_s,
         ) as response:

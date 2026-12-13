@@ -19,8 +19,6 @@ Called by: optimizer.optimize() between tier0d and tier1.
 Calls: nothing — pure data transformation, no I/O, no Ollama.
 """
 
-from __future__ import annotations
-
 import re
 
 from ..settings import ContextOptimizerSettings

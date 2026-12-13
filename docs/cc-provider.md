@@ -3,8 +3,8 @@
 Switch which AI backend the local proxy routes to, from a single command.
 
 The proxy at `http://127.0.0.1:8082` reads `MODEL` (and the optional per-tier
-overrides `MODEL_OPUS` / `MODEL_SONNET` / `MODEL_HAIKU`) from the project
-`.env`. `cc-provider` writes those values for you and mirrors them into
+overrides `MODEL_OPUS` / `MODEL_SONNET` / `MODEL_HAIKU`) from its managed
+env file, `~/.fcc/.env`. `cc-provider` writes those values for you and mirrors them into
 `~/.claude/settings.json` for visibility. **The proxy must be restarted
 after each switch** — same UX as `/use-proxy` and `/use-direct`.
 
@@ -47,8 +47,8 @@ Or from inside Claude Code:
 After running, restart the proxy:
 
 ```sh
-pkill -f scripts/start.sh        # kill the running proxy if any
-bash scripts/start.sh            # or just run `cc` and it auto-starts
+pkill -f fcc-server        # kill the running proxy if any
+uv run fcc-server            # or just run `cc` and it auto-starts
 ```
 
 Confirm the change:
@@ -69,12 +69,12 @@ Or:
 /cc-provider vertex/gemma-4
 ```
 
-> **Heads up.** The `gemma-4` model name on the right of the slash must match
-> a model ID registered in your `VERTEX_MODELS` env var. Vertex has no
-> `/models` endpoint, so the proxy can't discover them automatically. Verify
-> with `bash scripts/cc-provider.sh list` and check `.env` if `vertex` shows
-> `✗` (no credentials). Required env vars: `VERTEX_PROJECT`, `VERTEX_REGION`,
-> `VERTEX_ENDPOINT_ID`, `VERTEX_MODELS`.
+> **Heads up.** Vertex is now upstream's provider, not the fork's. It reads
+> `VERTEX_PROJECT_ID` and `VERTEX_LOCATION`, authenticates with Application
+> Default Credentials only, and always calls the shared `endpoints/openapi`
+> surface. The fork's `VERTEX_ENDPOINT_ID` (dedicated endpoints),
+> `VERTEX_MODELS` and `VERTEX_ACCESS_TOKEN` are no longer read; see
+> `MIGRATION.md`.
 
 ### Mix them — Gemma 4 for Opus, Flash for Sonnet/Haiku
 
@@ -110,10 +110,10 @@ There's no built-in alias, but these one-liners work:
 
 ```sh
 # Flash everywhere
-bash scripts/cc-provider.sh deepseek/deepseek-v4-flash && pkill -f scripts/start.sh ; bash scripts/start.sh
+bash scripts/cc-provider.sh deepseek/deepseek-v4-flash && pkill -f fcc-server ; uv run fcc-server
 
 # Gemma 4 everywhere
-bash scripts/cc-provider.sh vertex/gemma-4 && pkill -f scripts/start.sh ; bash scripts/start.sh
+bash scripts/cc-provider.sh vertex/gemma-4 && pkill -f fcc-server ; uv run fcc-server
 ```
 
 Add shell aliases if you flip often:
@@ -131,15 +131,15 @@ alias use-gemma='bash "$REPO_ROOT/scripts/cc-provider.sh" vertex/gemma-4'
 |---|---|---|
 | `unknown provider 'X'` | Typo or unsupported provider | `cc-provider list` shows the valid set |
 | `must be in the form <provider>/<model>` | Forgot the `/` | Use `<provider>/<model>`, e.g. `deepseek/deepseek-v4-flash` |
-| `cc-status` shows the new value but the proxy still routes to the old one | Proxy not restarted | `pkill -f scripts/start.sh` then `bash scripts/start.sh` |
-| `cc-provider list` shows `✗` next to your provider | Credentials env var missing in `.env` | DeepSeek needs `DEEPSEEK_API_KEY`; Vertex needs `VERTEX_PROJECT`, `VERTEX_REGION`, `VERTEX_ENDPOINT_ID`, `VERTEX_MODELS` |
-| Proxy log says `Unknown provider_type` | Provider name in `.env` doesn't match the canonical set | Run `cc-provider <p>/<m>` instead of hand-editing — the script validates |
+| `cc-status` shows the new value but the proxy still routes to the old one | Proxy not restarted | `pkill -f fcc-server` then `uv run fcc-server` |
+| `cc-provider list` shows `✗` next to your provider | Credentials env var missing in `~/.fcc/.env` | DeepSeek needs `DEEPSEEK_API_KEY`; Vertex needs `VERTEX_PROJECT_ID` |
+| Proxy log says `Unknown provider_type` | Provider name in `~/.fcc/.env` doesn't match the canonical set | Run `cc-provider <p>/<m>` instead of hand-editing — the script validates |
 
 ---
 
 ## Where this writes
 
-- `<repo>/.env` — `MODEL`, `MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU` (the proxy's source of truth)
+- `~/.fcc/.env` (override with `FCC_MANAGED_ENV_FILE`) — `MODEL`, `MODEL_OPUS`, `MODEL_SONNET`, `MODEL_HAIKU` (the proxy's source of truth)
 - `~/.claude/settings.json` env block — same values mirrored for `cc-status` to display
 
 The two stay in sync because `cc-provider` always writes to both.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Owns: switching the proxy backend by writing MODEL / MODEL_OPUS / MODEL_SONNET /
-#       MODEL_HAIKU into the project .env, and mirroring those values into the env
+#       MODEL_HAIKU into the managed env file (~/.fcc/.env), and mirroring those values into the env
 #       block of ~/.claude/settings.json for visibility.
 # Does NOT own: launching claude (cc), reporting status (cc-status), starting the
-#               proxy server (start.sh), or storing credentials (setup-cc-switcher.sh).
+#               proxy server (fcc-server), or storing credentials (setup-cc-switcher.sh).
 # Called by:    /cc-provider slash command and the user from the shell.
 # Calls:        jq (settings.json edits), awk (env upsert).
 #
@@ -24,19 +24,12 @@ set -euo pipefail
 
 readonly SETTINGS="$HOME/.claude/settings.json"
 
-# Keep in sync with config/provider_catalog.py (SUPPORTED_PROVIDER_IDS).
-readonly SUPPORTED_PROVIDERS=(nvidia_nim open_router gemini deepseek mistral mistral_codestral opencode opencode_go wafer kimi cerebras groq fireworks zai lmstudio llamacpp ollama vertex)
+# Keep in sync with src/free_claude_code/config/provider_catalog.py (PROVIDER_CATALOG).
+readonly SUPPORTED_PROVIDERS=(nvidia_nim open_router groq cline_pass openai openai_api anthropic github_copilot xai alibaba_cloud qwencloud qwencloud_coding together deepinfra siliconflow nebius chutes featherless agnes zenmux wandb azure_openai gemini vertex deepseek mistral mistral_codestral opencode_zen opencode_go vercel bedrock huggingface cohere wafer kimi kimi_code kilo minimax cerebras sambanova fireworks novita cloudflare zai zai_api tokenrouter nararoute poolside llm7 scaleway lightning experiential cheaperinference orcarouter atlascloud xkiro opper ollama_cloud lmstudio llamacpp ollama)
 
-repo_root() {
-    local source="${BASH_SOURCE[0]}"
-    while [[ -L "$source" ]]; do
-        local dir
-        dir="$(cd -P "$(dirname "$source")" && pwd)"
-        source="$(readlink "$source")"
-        [[ "$source" != /* ]] && source="$dir/$source"
-    done
-    cd -P "$(dirname "$source")/.." && pwd
-}
+# Upstream keeps live configuration in its managed env file; the repository
+# .env is only imported once, on first run.
+readonly ENV_FILE="${FCC_MANAGED_ENV_FILE:-$HOME/.fcc/.env}"
 
 require_jq() {
     if ! command -v jq &>/dev/null; then
@@ -251,7 +244,7 @@ credentials_marker() {
         deepseek)          var="DEEPSEEK_API_KEY" ;;
         mistral)           var="MISTRAL_API_KEY" ;;
         mistral_codestral) var="CODESTRAL_API_KEY" ;;
-        opencode|opencode_go) var="OPENCODE_API_KEY" ;;
+        opencode_zen|opencode_go) var="OPENCODE_API_KEY" ;;
         wafer)             var="WAFER_API_KEY" ;;
         kimi)              var="KIMI_API_KEY" ;;
         cerebras)          var="CEREBRAS_API_KEY" ;;
@@ -261,22 +254,23 @@ credentials_marker() {
         lmstudio)          var="LM_STUDIO_BASE_URL" ;;
         llamacpp)          var="LLAMACPP_BASE_URL" ;;
         ollama)            var="OLLAMA_BASE_URL" ;;
-        vertex)            var="VERTEX_PROJECT" ;;
+        vertex)            var="VERTEX_PROJECT_ID" ;;
     esac
+    if [[ -z "$var" ]]; then printf '?'; return; fi
     local val
-    val="$(env_read "$REPO_ROOT_DIR/.env" "$var")"
+    val="$(env_read "$ENV_FILE" "$var")"
     if [[ -n "$val" ]]; then printf '✓'; else printf '✗'; fi
 }
 
 print_listing() {
-    local env_file="$REPO_ROOT_DIR/.env"
+    local env_file="$ENV_FILE"
     local current_default current_opus current_sonnet current_haiku
     current_default="$(env_read "$env_file" MODEL)"
     current_opus="$(env_read "$env_file" MODEL_OPUS)"
     current_sonnet="$(env_read "$env_file" MODEL_SONNET)"
     current_haiku="$(env_read "$env_file" MODEL_HAIKU)"
 
-    echo "Supported providers (✓ = credentials present in .env):"
+    echo "Supported providers (✓ = credentials present, ✗ = absent, ? = not checked by this script):"
     local p
     for p in "${SUPPORTED_PROVIDERS[@]}"; do
         printf '  %s %s\n' "$(credentials_marker "$p")" "$p"
@@ -298,17 +292,17 @@ print_restart_hint() {
     cat >&2 <<'EOF'
 
 Restart the proxy to pick up the change:
-  - kill the running proxy (Ctrl+C in its terminal, or `pkill -f scripts/start.sh`)
-  - then re-run `bash scripts/start.sh` (or just run `cc` to auto-start it)
+  - kill the running proxy (Ctrl+C in its terminal, or `pkill -f fcc-server`)
+  - then re-run `uv run fcc-server` (or just run `cc` to auto-start it)
 EOF
 }
 
 cmd_set_default() {
     local value="$1"
     validate_value "$value"
-    env_upsert "$REPO_ROOT_DIR/.env" MODEL "$value"
+    env_upsert "$ENV_FILE" MODEL "$value"
     settings_set MODEL "$value"
-    echo "Set MODEL=$value in $REPO_ROOT_DIR/.env (mirrored in $SETTINGS)"
+    echo "Set MODEL=$value in $ENV_FILE (mirrored in $SETTINGS)"
     print_restart_hint
 }
 
@@ -316,26 +310,23 @@ cmd_set_tier() {
     local tier="$1" value="$2" env_key
     env_key="$(tier_to_env_key "$tier")"
     validate_value "$value"
-    env_upsert "$REPO_ROOT_DIR/.env" "$env_key" "$value"
+    env_upsert "$ENV_FILE" "$env_key" "$value"
     settings_set "$env_key" "$value"
-    echo "Set $env_key=$value in $REPO_ROOT_DIR/.env (mirrored in $SETTINGS)"
+    echo "Set $env_key=$value in $ENV_FILE (mirrored in $SETTINGS)"
     print_restart_hint
 }
 
 cmd_clear_tier() {
     local tier="$1" env_key
     env_key="$(tier_to_env_key "$tier")"
-    env_remove "$REPO_ROOT_DIR/.env" "$env_key"
+    env_remove "$ENV_FILE" "$env_key"
     settings_unset "$env_key"
-    echo "Removed $env_key from $REPO_ROOT_DIR/.env (and $SETTINGS)"
+    echo "Removed $env_key from $ENV_FILE (and $SETTINGS)"
     print_restart_hint
 }
 
 main() {
     require_jq
-    REPO_ROOT_DIR="$(repo_root)"
-    readonly REPO_ROOT_DIR
-
     if [[ $# -eq 0 ]] || [[ "${1:-}" == "list" ]]; then
         print_listing
         return 0

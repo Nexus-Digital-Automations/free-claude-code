@@ -10,8 +10,6 @@ Three fields by design — `is_relative` tells the resolver how to interpret
 syntax it already discarded.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 

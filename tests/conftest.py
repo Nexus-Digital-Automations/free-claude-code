@@ -1,105 +1,195 @@
 import asyncio
 import contextlib
-import logging
 import os
-from typing import Any
+from collections.abc import AsyncIterator
+from datetime import datetime
+from pathlib import Path
+from typing import Unpack
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import pytest_asyncio
 
-from config.settings import Settings
+from free_claude_code.config import env_migrations, paths
+from free_claude_code.config.loader import clear_settings_cache
+from free_claude_code.core.stream_delivery import (
+    StreamDeliveryState,
+    bind_stream_delivery,
+)
+from free_claude_code.harnesses import (
+    antigravity,
+    claude_desktop_integration,
+    claude_integration,
+    claude_onboarding,
+    codex_integration,
+    jetbrains_acp_integration,
+    vscode_chat_integration,
+)
+from free_claude_code.messaging.models import IncomingMessage
+from free_claude_code.providers.base import ProviderConfig
+from tests.fixture_types import (
+    DatabaseFactory,
+    IncomingMessageFactory,
+    IncomingMessageOverrides,
+    MessagingStoreFactory,
+)
+from tests.providers.support import (
+    immediate_admission,
+    make_provider_config,
+)
 
-# Set mock environment BEFORE any imports that use Settings
+# Set deterministic process overrides before any test resolves Settings.
 os.environ.setdefault("NVIDIA_NIM_API_KEY", "test_key")
 os.environ.setdefault("MODEL", "nvidia_nim/test-model")
 os.environ["PTB_TIMEDELTA"] = "1"
-# Ensure tests don't pick up a server API key from the repo .env
-# (tests expect endpoints to be unauthenticated by default)
+# Tests keep proxy authentication disabled unless a case enables it explicitly.
 os.environ["ANTHROPIC_AUTH_TOKEN"] = ""
-# Context compaction is off by default in the proxy unit suite: it reaches a
-# live Ollama daemon and the package's own tests cover the tier logic. Tests
-# that exercise compaction opt in explicitly.
-os.environ.setdefault("CONTEXT_OPTIMIZE", "0")
-
-Settings.model_config = {**Settings.model_config, "env_file": None}
 
 
 @pytest.fixture(autouse=True)
-def _isolate_from_dotenv(monkeypatch):
-    """Prevent Pydantic BaseSettings from reading the .env file during tests."""
+def _response_delivery_context(request: pytest.FixtureRequest):
+    """Direct provider tests run inside an unreleased private response context."""
+    if "api" in request.node.path.relative_to(Path(__file__).parent).parts:
+        yield
+        return
+    with bind_stream_delivery(StreamDeliveryState()):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _isolate_managed_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Keep every test away from real home, checkout, and running-server config."""
+
+    config_dir = tmp_path / ".fcc"
     monkeypatch.setattr(
-        Settings, "model_config", {**Settings.model_config, "env_file": None}
+        antigravity,
+        "config_path",
+        lambda: tmp_path / ".gemini/antigravity-cli/settings.json",
     )
-
-
-@pytest.fixture(autouse=True)
-def _isolate_token_savings_log(tmp_path, monkeypatch):
-    """Keep optimizer telemetry out of the live ~/.claude/logs savings log."""
-    monkeypatch.setenv(
-        "CLAUDE_TOKEN_SAVINGS_LOG", str(tmp_path / "token-savings.jsonl")
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / ".dsh"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
+    monkeypatch.delenv("FCC_DSH_DESKTOP_API_KEY", raising=False)
+    monkeypatch.setattr(
+        vscode_chat_integration,
+        "config_path",
+        lambda: tmp_path / "vscode/chatLanguageModels.json",
     )
+    monkeypatch.setattr(
+        jetbrains_acp_integration,
+        "config_path",
+        lambda: tmp_path / ".jetbrains/acp.json",
+    )
+    monkeypatch.setattr(
+        jetbrains_acp_integration,
+        "registry_path",
+        lambda: tmp_path / "jetbrains/installed.json",
+    )
+    monkeypatch.setattr(
+        jetbrains_acp_integration, "system_root", lambda: tmp_path / "jetbrains/systems"
+    )
+    monkeypatch.setattr(
+        claude_desktop_integration, "config_root", lambda: tmp_path / "Claude-3p"
+    )
+    monkeypatch.setattr(claude_desktop_integration, "check_unmanaged", lambda: None)
+    monkeypatch.setattr(
+        claude_desktop_integration,
+        "legacy_windows_root",
+        lambda: tmp_path / "LegacyClaude-3p",
+    )
+    monkeypatch.setattr(paths, "config_dir_path", lambda: config_dir)
+    monkeypatch.setattr(env_migrations, "legacy_env_paths", lambda: ())
+    monkeypatch.setattr(env_migrations, "verified_checkout_env_path", lambda: None)
+    monkeypatch.setattr(
+        claude_integration, "settings_path", lambda: tmp_path / "vscode/settings.json"
+    )
+    monkeypatch.setattr(
+        claude_onboarding, "state_path", lambda: tmp_path / ".claude.json"
+    )
+    monkeypatch.setattr(
+        codex_integration, "config_path", lambda: tmp_path / ".codex/config.toml"
+    )
+    clear_settings_cache()
+    yield
+    clear_settings_cache()
 
 
 @pytest.fixture
 def provider_config():
-    from providers.base import ProviderConfig
 
-    return ProviderConfig(
+    return make_provider_config(
         api_key="test_key",
         base_url="https://test.api.nvidia.com/v1",
-        rate_limit=10,
-        rate_window=60,
+        http_read_timeout=300.0,
+        http_write_timeout=10.0,
+        http_connect_timeout=10.0,
+        proxy=None,
+        log_raw_sse_events=False,
+        log_api_error_tracebacks=False,
     )
 
 
 @pytest.fixture
-def nim_provider(provider_config):
-    from config.nim import NimSettings
-    from providers.nvidia_nim import NvidiaNimProvider
+def nim_provider(provider_config: ProviderConfig):
+    from free_claude_code.providers.nvidia_nim import NvidiaNimProvider
 
-    return NvidiaNimProvider(provider_config, nim_settings=NimSettings())
-
-
-@pytest.fixture
-def open_router_provider(provider_config):
-    from providers.open_router import OpenRouterProvider
-
-    return OpenRouterProvider(provider_config)
+    return NvidiaNimProvider(
+        provider_config,
+        admission=immediate_admission(),
+    )
 
 
 @pytest.fixture
-def lmstudio_provider(provider_config):
-    from providers.base import ProviderConfig
-    from providers.lmstudio import LMStudioProvider
+def open_router_provider(provider_config: ProviderConfig):
+    from free_claude_code.providers.open_router import OpenRouterProvider
 
-    lmstudio_config = ProviderConfig(
+    return OpenRouterProvider(provider_config, admission=immediate_admission())
+
+
+@pytest.fixture
+def lmstudio_provider(provider_config: ProviderConfig):
+    from free_claude_code.providers.lmstudio import LMStudioProvider
+
+    lmstudio_config = make_provider_config(
         api_key="lm-studio",
         base_url="http://localhost:1234/v1",
-        rate_limit=provider_config.rate_limit,
-        rate_window=provider_config.rate_window,
+        http_read_timeout=provider_config.http_read_timeout,
+        http_write_timeout=provider_config.http_write_timeout,
+        http_connect_timeout=provider_config.http_connect_timeout,
+        proxy=None,
+        log_raw_sse_events=False,
+        log_api_error_tracebacks=False,
     )
-    return LMStudioProvider(lmstudio_config)
+    return LMStudioProvider(lmstudio_config, admission=immediate_admission())
 
 
 @pytest.fixture
-def llamacpp_provider(provider_config):
-    from providers.base import ProviderConfig
-    from providers.llamacpp import LlamaCppProvider
+def llamacpp_provider(provider_config: object):
+    from free_claude_code.providers.openai_chat import create_openai_chat_provider
 
-    llamacpp_config = ProviderConfig(
+    llamacpp_config = make_provider_config(
         api_key="llamacpp",
         base_url="http://localhost:8080/v1",
-        rate_limit=10,
-        rate_window=60,
+        http_read_timeout=300.0,
+        http_write_timeout=10.0,
+        http_connect_timeout=10.0,
+        proxy=None,
+        log_raw_sse_events=False,
+        log_api_error_tracebacks=False,
     )
-    return LlamaCppProvider(llamacpp_config)
+    return create_openai_chat_provider(
+        "llamacpp",
+        llamacpp_config,
+        immediate_admission(),
+    )
 
 
 @pytest.fixture
 def mock_cli_session():
-    from messaging.platforms.base import CLISession
+    from free_claude_code.messaging.managed_protocols import (
+        ManagedClaudeSessionProtocol,
+    )
 
-    session = MagicMock(spec=CLISession)
+    session = MagicMock(spec=ManagedClaudeSessionProtocol)
     session.start_task = MagicMock()  # This will return an async generator
     session.is_busy = False
     return session
@@ -107,9 +197,11 @@ def mock_cli_session():
 
 @pytest.fixture
 def mock_cli_manager():
-    from messaging.platforms.base import SessionManagerInterface
+    from free_claude_code.messaging.managed_protocols import (
+        ManagedClaudeSessionManagerProtocol,
+    )
 
-    manager = MagicMock(spec=SessionManagerInterface)
+    manager = MagicMock(spec=ManagedClaudeSessionManagerProtocol)
     manager.get_or_create_session = AsyncMock()
     manager.register_real_session_id = AsyncMock(return_value=True)
     manager.stop_all = AsyncMock()
@@ -120,26 +212,20 @@ def mock_cli_manager():
 
 @pytest.fixture
 def mock_platform():
-    from messaging.platforms.base import MessagingPlatform
+    from free_claude_code.messaging.platforms.ports import OutboundMessenger
 
-    platform = MagicMock(spec=MessagingPlatform)
+    platform = MagicMock(spec=OutboundMessenger)
     platform.send_message = AsyncMock(return_value="msg_123")
     platform.edit_message = AsyncMock()
     platform.delete_message = AsyncMock()
     platform.queue_send_message = AsyncMock(return_value="msg_123")
     platform.queue_edit_message = AsyncMock()
-    platform.queue_delete_message = AsyncMock()
+    platform.queue_delete_messages = AsyncMock()
+    platform.cancel_pending_voice = AsyncMock(return_value=None)
+    platform.cancel_all_pending_voices = AsyncMock(return_value=())
+    platform.cancel_pending_voices_in_scope = AsyncMock(return_value=())
 
-    async def _queue_delete_messages(
-        chat_id: str, message_ids: list[str], *, fire_and_forget: bool = True
-    ) -> None:
-        qdm = platform.queue_delete_message
-        for mid in message_ids:
-            await qdm(chat_id, mid, fire_and_forget=fire_and_forget)
-
-    platform.queue_delete_messages = AsyncMock(side_effect=_queue_delete_messages)
-
-    def _fire_and_forget(task):
+    def _fire_and_forget(task: object):
         if asyncio.iscoroutine(task):
             # Create a task to avoid "coroutine was never awaited" warning
             return asyncio.create_task(task)
@@ -151,73 +237,108 @@ def mock_platform():
 
 @pytest.fixture
 def mock_session_store():
-    from messaging.session import SessionStore
+    from free_claude_code.messaging.trees import ConversationSnapshot, MessagingStore
 
-    store = MagicMock(spec=SessionStore)
-    store.save_tree = MagicMock()
-    store.get_tree = MagicMock(return_value=None)
-    store.register_node = MagicMock()
-    store.clear_all = MagicMock()
-    store.record_message_id = MagicMock()
-    store.get_message_ids_for_chat = MagicMock(return_value=[])
+    store = AsyncMock(spec=MessagingStore)
+    tracked_message_ids: list[str] = []
+    store.get_tracked_message_ids_for_chat.return_value = tracked_message_ids
+    store.load_conversation_snapshot.return_value = ConversationSnapshot()
     return store
 
 
 @pytest.fixture
-def incoming_message_factory():
-    _valid_keys = frozenset(
-        {
-            "text",
-            "chat_id",
-            "user_id",
-            "message_id",
-            "platform",
-            "reply_to_message_id",
-            "message_thread_id",
-            "username",
-            "timestamp",
-            "raw_event",
-            "status_message_id",
-        }
-    )
-
-    def _create(**kwargs):
-        from messaging.models import IncomingMessage
-
-        defaults: dict[str, Any] = {
-            "text": "hello",
-            "chat_id": "chat_1",
-            "user_id": "user_1",
-            "message_id": "msg_1",
-            "platform": "telegram",
-        }
-        defaults.update(kwargs)
-        if "timestamp" in defaults and isinstance(defaults["timestamp"], str):
-            from datetime import datetime
-
-            defaults["timestamp"] = datetime.fromisoformat(defaults["timestamp"])
-        filtered = {k: v for k, v in defaults.items() if k in _valid_keys}
-        return IncomingMessage(**filtered)
+def incoming_message_factory() -> IncomingMessageFactory:
+    def _create(**kwargs: Unpack[IncomingMessageOverrides]) -> IncomingMessage:
+        message = IncomingMessage(
+            text=kwargs.get("text", "hello"),
+            chat_id=kwargs.get("chat_id", "chat_1"),
+            user_id=kwargs.get("user_id", "user_1"),
+            message_id=kwargs.get("message_id", "msg_1"),
+            platform=kwargs.get("platform", "telegram"),
+            reply_to_message_id=kwargs.get("reply_to_message_id"),
+            message_thread_id=kwargs.get("message_thread_id"),
+            username=kwargs.get("username"),
+            raw_event=kwargs.get("raw_event"),
+            status_message_id=kwargs.get("status_message_id"),
+        )
+        timestamp = kwargs.get("timestamp")
+        if isinstance(timestamp, str):
+            message.timestamp = datetime.fromisoformat(timestamp)
+        elif timestamp is not None:
+            message.timestamp = timestamp
+        return message
 
     return _create
 
 
 @pytest.fixture(autouse=True)
-def _propagate_loguru_to_caplog():
-    """Route loguru logs to stdlib logging so pytest caplog captures them."""
+def _propagate_loguru_to_caplog(caplog: pytest.LogCaptureFixture):
+    """Capture Loguru directly without re-entering the stdlib interceptor."""
     from loguru import logger as loguru_logger
 
-    class _PropagateHandler:
-        def write(self, message):
-            record = message.record
-            level = record["level"].no
-            stdlib_level = min(level, logging.CRITICAL)
-            py_logger = logging.getLogger(record["name"])
-            py_logger.log(stdlib_level, record["message"])
-
-    handler_id = loguru_logger.add(_PropagateHandler(), format="{message}")
+    handler_id = loguru_logger.add(
+        caplog.handler,
+        format="{message}",
+        filter=lambda record: record["level"].no >= caplog.handler.level,
+    )
     yield
     with contextlib.suppress(ValueError):
         loguru_logger.remove(
             handler_id
         )  # Handler already removed (e.g. by test_logging_config)
+
+
+@pytest_asyncio.fixture
+async def messaging_store_factory(
+    tmp_path: Path,
+) -> AsyncIterator[MessagingStoreFactory]:
+    """Real SQLite stores with fixture-owned lifetime and optional old JSON input."""
+    from free_claude_code.runtime.messaging_import import import_legacy
+    from free_claude_code.runtime.messaging_sqlite import SQLiteMessagingStore
+    from free_claude_code.runtime.sqlite_database import SQLiteDatabase
+
+    databases: dict[Path, SQLiteDatabase] = {}
+
+    async def create(
+        *,
+        storage_path: str | Path | None = None,
+        managed_message_cap: int | None = None,
+    ):
+        path = Path(storage_path) if storage_path is not None else tmp_path / "fcc.db"
+        database_path = path.with_suffix(".db")
+        database = databases.get(database_path)
+        first = database is None
+        if first:
+            database = SQLiteDatabase(database_path, database_path.with_suffix(".lock"))
+            await database.start()
+            databases[database_path] = database
+        store = SQLiteMessagingStore(database, managed_message_cap=managed_message_cap)
+        if first and path.suffix == ".json":
+            await import_legacy(database, path)
+            await store.trim()
+        return store
+
+    try:
+        yield create
+    finally:
+        for database in databases.values():
+            await database.close()
+
+
+@pytest_asyncio.fixture
+async def database_factory() -> AsyncIterator[DatabaseFactory]:
+    """Own database resources for tests that compose individual services."""
+    from free_claude_code.runtime.sqlite_database import SQLiteDatabase
+
+    databases = []
+
+    def create(path: Path, lock_path: Path, *, legacy_path: Path | None = None):
+        database = SQLiteDatabase(path, lock_path, legacy_path=legacy_path)
+        databases.append(database)
+        return database
+
+    try:
+        yield create
+    finally:
+        for database in reversed(databases):
+            await database.close()

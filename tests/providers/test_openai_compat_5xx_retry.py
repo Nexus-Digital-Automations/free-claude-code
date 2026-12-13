@@ -1,16 +1,23 @@
-"""OpenAI-compat transports: upstream 5xx uses the same execute_with_retry path as 429."""
+"""OpenAI-chat providers route upstream 5xx and 429 through the same retry path."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import openai
 import pytest
-from httpx import Request, Response
+from httpx2 import Request, Response
 
-from config.nim import NimSettings
-from providers.base import ProviderConfig
-from providers.nvidia_nim import NvidiaNimProvider
-from providers.rate_limit import GlobalRateLimiter
-from tests.providers.test_nvidia_nim import MockRequest
+from free_claude_code.config.constants import PROVIDER_MAX_ATTEMPTS_DEFAULT
+from free_claude_code.core.failures import ExecutionFailure
+from free_claude_code.providers.nvidia_nim import NvidiaNimProvider
+from tests.provider_calls import provider_call
+from tests.providers.request_factory import make_messages_request
+from tests.providers.support import (
+    SDKStreamDouble,
+    immediate_admission,
+    make_provider_config,
+    sdk_chat_chunk,
+)
 
 
 def _internal_5xx(code: int) -> openai.InternalServerError:
@@ -21,50 +28,152 @@ def _internal_5xx(code: int) -> openai.InternalServerError:
     )
 
 
+def _connection_error(message: str = "connect failed") -> openai.APIConnectionError:
+    error = openai.APIConnectionError(
+        request=Request("POST", "https://test.api.nvidia.com/v1/chat/completions")
+    )
+    error.__cause__ = httpx.ConnectError(message)
+    return error
+
+
 @pytest.mark.parametrize("status_code", [500, 502, 503, 504])
 @pytest.mark.asyncio
-async def test_nim_stream_retries_on_openai_5xx_then_streams(status_code):
-    GlobalRateLimiter.reset_instance()
-    try:
-        config = ProviderConfig(
-            api_key="test_key",
-            base_url="https://test.api.nvidia.com/v1",
-            rate_limit=100,
-            rate_window=60,
-            http_read_timeout=600.0,
-            http_write_timeout=15.0,
-            http_connect_timeout=5.0,
+async def test_nim_stream_retries_on_openai_5xx_then_streams(status_code: int) -> None:
+    config = make_provider_config(
+        api_key="test_key",
+        base_url="https://test.api.nvidia.com/v1",
+        http_read_timeout=600.0,
+        http_write_timeout=15.0,
+        http_connect_timeout=5.0,
+    )
+    provider = NvidiaNimProvider(
+        config,
+        admission=immediate_admission(),
+    )
+    req = make_messages_request()
+
+    mock_chunk = MagicMock()
+    mock_chunk.choices = [
+        MagicMock(
+            delta=MagicMock(content="Hi", reasoning_content=""),
+            finish_reason="stop",
         )
-        provider = NvidiaNimProvider(config, nim_settings=NimSettings())
-        req = MockRequest()
+    ]
+    mock_chunk.usage = None
 
-        mock_chunk = MagicMock()
-        mock_chunk.choices = [
-            MagicMock(
-                delta=MagicMock(content="Hi", reasoning_content=""),
-                finish_reason="stop",
-            )
+    async def mock_stream():
+        yield sdk_chat_chunk(mock_chunk)
+
+    with (
+        patch.object(
+            provider._client.chat.completions,
+            "create",
+            new_callable=AsyncMock,
+        ) as mock_create,
+    ):
+        mock_create.side_effect = [
+            _internal_5xx(status_code),
+            SDKStreamDouble(mock_stream()),
         ]
-        mock_chunk.usage = None
+        events = [
+            frame
+            async for e in provider.stream_messages(req, provider_call(req.model))
+            for frame in e.frames
+        ]
 
-        async def mock_stream():
-            yield mock_chunk
+    assert mock_create.await_count == 2
+    assert any("Hi" in e for e in events)
 
-        with (
-            patch.object(
-                provider._client.chat.completions,
-                "create",
-                new_callable=AsyncMock,
-            ) as mock_create,
-            patch("asyncio.sleep", new_callable=AsyncMock),
-        ):
-            mock_create.side_effect = [_internal_5xx(status_code), mock_stream()]
-            events = [e async for e in provider.stream_response(req)]
 
-        assert mock_create.await_count == 2
-        assert any("Hi" in e for e in events)
-    finally:
-        GlobalRateLimiter.reset_instance()
+@pytest.mark.asyncio
+async def test_nim_stream_retries_on_pre_stream_connection_error_then_streams() -> None:
+    config = make_provider_config(
+        api_key="test_key",
+        base_url="https://test.api.nvidia.com/v1",
+        http_read_timeout=600.0,
+        http_write_timeout=15.0,
+        http_connect_timeout=5.0,
+    )
+    provider = NvidiaNimProvider(
+        config,
+        admission=immediate_admission(),
+    )
+    req = make_messages_request()
+
+    mock_chunk = MagicMock()
+    mock_chunk.choices = [
+        MagicMock(
+            delta=MagicMock(content="Recovered", reasoning_content=""),
+            finish_reason="stop",
+        )
+    ]
+    mock_chunk.usage = None
+
+    async def mock_stream():
+        yield sdk_chat_chunk(mock_chunk)
+
+    with (
+        patch.object(
+            provider._client.chat.completions,
+            "create",
+            new_callable=AsyncMock,
+        ) as mock_create,
+    ):
+        mock_create.side_effect = [_connection_error(), SDKStreamDouble(mock_stream())]
+        events = [
+            frame
+            async for e in provider.stream_messages(req, provider_call(req.model))
+            for frame in e.frames
+        ]
+
+    assert mock_create.await_count == 2
+    assert any("Recovered" in e for e in events)
+
+
+@pytest.mark.asyncio
+async def test_nim_stream_connection_error_exhausted_emits_cause_chain() -> None:
+    config = make_provider_config(
+        api_key="test_key",
+        base_url="https://test.api.nvidia.com/v1",
+        http_read_timeout=600.0,
+        http_write_timeout=15.0,
+        http_connect_timeout=5.0,
+    )
+    provider = NvidiaNimProvider(
+        config,
+        admission=immediate_admission(),
+    )
+    req = make_messages_request()
+    error = _connection_error("upstream disconnected")
+
+    with (
+        patch.object(
+            provider._client.chat.completions,
+            "create",
+            new_callable=AsyncMock,
+            side_effect=error,
+        ) as mock_create,
+        patch("free_claude_code.providers.attempt_loop.loop.trace_event") as trace,
+        pytest.raises(ExecutionFailure) as exc_info,
+    ):
+        [
+            frame
+            async for e in provider.stream_messages(
+                req, provider_call(req.model, request_id="req_conn")
+            )
+            for frame in e.frames
+        ]
+
+    assert mock_create.await_count == PROVIDER_MAX_ATTEMPTS_DEFAULT
+    error_traces = [
+        call.kwargs
+        for call in trace.call_args_list
+        if call.kwargs.get("event") == "provider.response.error"
+    ]
+    assert error_traces[-1]["request_id"] == "req_conn"
+    assert error_traces[-1]["exc_type"] == "APIConnectionError"
+    assert "error_message" not in error_traces[-1]
+    assert "Caused by:\nConnectError: upstream disconnected" in exc_info.value.message
 
 
 @pytest.mark.parametrize(
@@ -78,36 +187,36 @@ async def test_nim_stream_retries_on_openai_5xx_then_streams(status_code):
 )
 @pytest.mark.asyncio
 async def test_nim_stream_openai_5xx_exhausted_emits_user_message(
-    status_code,
-    expect_substr,
-):
-    GlobalRateLimiter.reset_instance()
-    try:
-        config = ProviderConfig(
-            api_key="test_key",
-            base_url="https://test.api.nvidia.com/v1",
-            rate_limit=100,
-            rate_window=60,
-            http_read_timeout=600.0,
-            http_write_timeout=15.0,
-            http_connect_timeout=5.0,
-        )
-        provider = NvidiaNimProvider(config, nim_settings=NimSettings())
-        req = MockRequest()
+    status_code: int,
+    expect_substr: str,
+) -> None:
+    config = make_provider_config(
+        api_key="test_key",
+        base_url="https://test.api.nvidia.com/v1",
+        http_read_timeout=600.0,
+        http_write_timeout=15.0,
+        http_connect_timeout=5.0,
+    )
+    provider = NvidiaNimProvider(
+        config,
+        admission=immediate_admission(),
+    )
+    req = make_messages_request()
 
-        with (
-            patch.object(
-                provider._client.chat.completions,
-                "create",
-                new_callable=AsyncMock,
-            ) as mock_create,
-            patch("asyncio.sleep", new_callable=AsyncMock),
-        ):
-            mock_create.side_effect = _internal_5xx(status_code)
-            events = [e async for e in provider.stream_response(req)]
+    with (
+        patch.object(
+            provider._client.chat.completions,
+            "create",
+            new_callable=AsyncMock,
+        ) as mock_create,
+    ):
+        mock_create.side_effect = _internal_5xx(status_code)
+        with pytest.raises(ExecutionFailure) as exc_info:
+            [
+                frame
+                async for e in provider.stream_messages(req, provider_call(req.model))
+                for frame in e.frames
+            ]
 
-        assert mock_create.await_count == 4
-        blob = "".join(events)
-        assert expect_substr in blob.lower()
-    finally:
-        GlobalRateLimiter.reset_instance()
+    assert mock_create.await_count == PROVIDER_MAX_ATTEMPTS_DEFAULT
+    assert expect_substr in exc_info.value.message.lower()

@@ -215,8 +215,8 @@ async def test_tier0b_returns_cached_digest_on_repeat_input(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_tier0b_passes_through_when_ollama_unavailable(monkeypatch):
-    from context_optimizer.tiers import tier0b
     from context_optimizer.ollama_supervisor import OllamaSupervisor
+    from context_optimizer.tiers import tier0b
 
     tier0b.reset_for_test()
 
@@ -270,8 +270,8 @@ def _tool_use(call_id: str, name: str, input_dict: dict) -> dict:
 @pytest.mark.asyncio
 async def test_tier0c_keeps_recent_tool_use_calls_verbatim(monkeypatch):
     """Last `keep_recent_calls` tool_use blocks must not be digested."""
-    from context_optimizer.tiers import tier0c
     from context_optimizer.ollama_supervisor import OllamaSupervisor
+    from context_optimizer.tiers import tier0c
 
     tier0c.reset_for_test()
 
@@ -312,8 +312,8 @@ async def test_tier0c_keeps_recent_tool_use_calls_verbatim(monkeypatch):
 @pytest.mark.asyncio
 async def test_tier0d_skips_active_last_user_message(monkeypatch):
     """The last user message (the active request) must never be digested."""
-    from context_optimizer.tiers import tier0d
     from context_optimizer.ollama_supervisor import OllamaSupervisor
+    from context_optimizer.tiers import tier0d
 
     tier0d.reset_for_test()
 
@@ -399,7 +399,7 @@ async def test_seal_sync_backs_off_after_failure(tmp_path, monkeypatch):
     Without the back-off a slow summariser adds the full sync timeout to
     each request of an over-threshold session.
     """
-    from context_optimizer.block_tower import sealer, seal_sync
+    from context_optimizer.block_tower import seal_sync, sealer
     from context_optimizer.block_tower.store import BlockStore
 
     BlockStore.reset_for_test()
@@ -495,7 +495,7 @@ def _seal_real_block(store, range_start, range_end, body, header):
 @pytest.mark.asyncio
 async def test_ac1_block_files_appear_after_emergency_seal(tmp_path, monkeypatch):
     """AC1: low-threshold + multi-turn convo causes block-0001.txt + meta.json with content > 0."""
-    from context_optimizer.block_tower import sealer, seal_sync
+    from context_optimizer.block_tower import seal_sync, sealer
     from context_optimizer.block_tower.store import BlockStore
 
     BlockStore.reset_for_test()
@@ -1078,7 +1078,7 @@ def test_token_cap_shrinks_below_five_files_when_one_exceeds_budget(monkeypatch)
     fake_ranked = [object()] * 10  # opaque tokens
 
     def fake_get_top_n(_ranked, n):
-        return ["f%d.py" % i for i in range(min(n, 10))]
+        return [f"f{i}.py" for i in range(min(n, 10))]
 
     monkeypatch.setattr(index_module, "_render", fake_render)
     monkeypatch.setattr(ranker_module, "get_top_n_files", fake_get_top_n)

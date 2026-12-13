@@ -24,8 +24,6 @@ Calls: stdlib only (json, os, pathlib).
 # @stable — optimizer.py and sealer.py depend on these names.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import re
@@ -72,7 +70,7 @@ class BlockStore:
     # @stable
     """
 
-    _by_session: ClassVar[dict[str, "BlockStore"]] = {}
+    _by_session: ClassVar[dict[str, BlockStore]] = {}
 
     def __init__(self, session_key: str, session_dir: Path) -> None:
         self.session_key = session_key
@@ -81,7 +79,7 @@ class BlockStore:
         self.requests_since_last_seal: int = 0
 
     @classmethod
-    def get_or_build(cls, session_key: str, storage_dir: Path) -> "BlockStore":
+    def get_or_build(cls, session_key: str, storage_dir: Path) -> BlockStore:
         """Return the in-memory store for `session_key`, loading from disk on first use.
 
         Never raises — disk-read failures are logged and yield an empty store.

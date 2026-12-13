@@ -8,8 +8,6 @@ Both prove the same thing the Python tests already prove (file-level edges
 are correct), but for the two extractor paths that lacked coverage.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

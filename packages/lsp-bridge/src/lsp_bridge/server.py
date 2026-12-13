@@ -5,8 +5,6 @@ Called by: MCP client (Claude Code harness) over stdio.
 Calls: jedi_backend.hover_at, jedi_backend.find_definitions.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 from dataclasses import asdict

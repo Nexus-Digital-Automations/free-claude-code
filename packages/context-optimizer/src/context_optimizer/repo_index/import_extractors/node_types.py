@@ -13,8 +13,6 @@ WHY a small data table rather than a big if/elif:
 # EXTENSION POINT: add languages here.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 from dataclasses import dataclass
 

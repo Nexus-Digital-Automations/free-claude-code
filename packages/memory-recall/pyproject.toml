@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "memory-recall"
 version = "0.1.0"
 description = "MCP server: cross-session recall over plan/spec markdown via SQLite FTS5."
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "fastmcp>=2.0",
     "loguru>=0.7",
@@ -19,4 +19,6 @@ memory-recall = "memory_recall.server:cli"
 packages = ["src/memory_recall"]
 
 [tool.ruff]
+# Lint with the repository rule set instead of ruff's version-dependent defaults.
+extend = "../../pyproject.toml"
 line-length = 88

@@ -9,8 +9,6 @@ embedder.py can parse. The fallback produces the same header format so embedder.
 identically regardless of which renderer was used.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil
@@ -19,7 +17,6 @@ import tempfile
 from pathlib import Path
 
 from loguru import logger
-
 
 # Glob meta-chars recognised by micromatch (repomix's matcher). Backslash is first
 # so escape() can prepend `\` without escaping its own escapes.
@@ -103,7 +100,7 @@ def render_with_repomix(
             )
             raise FileNotFoundError(
                 "npx not found — install Node.js or set repo_index_repomix_timeout to use render_fallback()"
-            )
+            ) from None
         except subprocess.TimeoutExpired:
             logger.warning(
                 "REPO_INDEX: renderer repomix_timeout files={} timeout_s={}",

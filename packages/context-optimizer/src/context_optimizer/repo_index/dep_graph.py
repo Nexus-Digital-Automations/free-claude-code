@@ -30,8 +30,6 @@ Public API (the MCP wrapper depends on these names verbatim):
     build_for_repo(repo_root)            -> DepGraph
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import threading
@@ -262,7 +260,7 @@ def _resolve_python(
     third-party packages (`requests`, `numpy`).
     """
     candidates = _python_candidates(importer.rel_path, raw)
-    parsed_paths = {rel: True for rel in all_parsed}
+    parsed_paths = dict.fromkeys(all_parsed, True)
     for candidate in candidates:
         if candidate in parsed_paths:
             return Import(raw=raw.raw, line=raw.line, resolved=candidate)
@@ -284,7 +282,7 @@ def _resolve_js(
     if not raw.is_relative:
         return Import(raw=raw.raw, line=raw.line, resolved=None)
     candidates = _js_candidates(importer.rel_path, raw.raw)
-    parsed_paths = {rel: True for rel in all_parsed}
+    parsed_paths = dict.fromkeys(all_parsed, True)
     for candidate in candidates:
         if candidate in parsed_paths:
             return Import(raw=raw.raw, line=raw.line, resolved=candidate)
@@ -307,10 +305,8 @@ def _js_candidates(importer_rel: str, raw: str) -> list[str]:
     out: list[str] = []
     if any(base.endswith(ext) for ext in _JS_EXTENSIONS):
         out.append(base)
-    for ext in _JS_EXTENSIONS:
-        out.append(base + ext)
-    for ext in _JS_EXTENSIONS:
-        out.append(os.path.join(base, "index" + ext))
+    out.extend(base + ext for ext in _JS_EXTENSIONS)
+    out.extend(os.path.join(base, "index" + ext) for ext in _JS_EXTENSIONS)
     return out
 
 

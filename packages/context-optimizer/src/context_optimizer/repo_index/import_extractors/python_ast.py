@@ -24,8 +24,6 @@ WHY one RawImport per imported NAME (not per statement):
   resolution when the imported name is a symbol in __init__.py.
 """
 
-from __future__ import annotations
-
 import ast
 
 from loguru import logger

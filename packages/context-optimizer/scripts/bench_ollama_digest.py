@@ -19,8 +19,6 @@ benchmark stays a single file.
 # matching directory are picked up automatically.
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import hashlib
@@ -47,11 +45,12 @@ sys.path.insert(0, str(_REPO_ROOT / "packages" / "lint-digester" / "src"))
 
 import anthropic  # noqa: E402
 from build_digester.digest import _build_error_prompt  # noqa: E402
-from context_optimizer import digest_core  # noqa: E402
-from context_optimizer.ollama_supervisor import OllamaSupervisor  # noqa: E402
 from lint_digester.digest import _build_rule_prompt  # noqa: E402
 from repo_tools.diff_summary import _build_diff_prompt, _build_reduce_prompt  # noqa: E402
 from test_digester.digest import _build_failure_prompt  # noqa: E402
+
+from context_optimizer import digest_core  # noqa: E402
+from context_optimizer.ollama_supervisor import OllamaSupervisor  # noqa: E402
 
 _DIGEST_TAG = re.compile(r"<digest>\s*(.*?)\s*</digest>", re.DOTALL)
 
@@ -268,8 +267,7 @@ def _load_fixtures() -> list[tuple[PromptShape, str, str]]:
             raise FileNotFoundError(
                 f"No fixtures in {directory}; corpus is incomplete."
             )
-        for path in files:
-            out.append((shape, path.name, path.read_text()))
+        out.extend((shape, path.name, path.read_text()) for path in files)
     return out
 
 
@@ -501,7 +499,7 @@ async def _bench_model(
     fixtures: list[tuple[PromptShape, str, str]],
     runs: int,
 ) -> list[CellResult]:
-    """Warm the model once, then iterate fixtures × runs.
+    """Warm the model once, then iterate fixtures x runs.
 
     Skips the entire model if warm-up fails — running benchmarks against
     a cold or unreachable model produces meaningless latency and stability
@@ -625,7 +623,7 @@ def _composite_score(per_model: dict[str, dict]) -> dict[str, float]:
         v["p95_latency"] for v in per_model.values() if v["p95_latency"] is not None
     ]
     if not latencies:
-        return {model: 0.0 for model in per_model}
+        return dict.fromkeys(per_model, 0.0)
     lo, hi = min(latencies), max(latencies)
     span = max(hi - lo, 1e-6)
     out: dict[str, float] = {}
@@ -714,8 +712,7 @@ def _render_report(
             lines.append(f"- `{model}`: clean — no disqualifiers.")
             continue
         lines.append(f"- `{model}`:")
-        for flag in flags:
-            lines.append(f"  - {flag}")
+        lines.extend(f"  - {flag}" for flag in flags)
     lines.append("")
     recommended = next(
         (

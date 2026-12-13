@@ -1,0 +1,492 @@
+"""Admin configuration manifest."""
+
+from free_claude_code.config.provider_catalog import PROVIDER_CATALOG
+from free_claude_code.config.reasoning import (
+    FALLBACK_REASONING_PREFERENCES,
+    ROOT_REASONING_PREFERENCES,
+    ROUTE_REASONING_PREFERENCES,
+    ReasoningPreference,
+)
+
+from .provider_manifest import provider_field_specs
+from .specs import ConfigFieldSpec, ConfigOptionSpec, ConfigSectionSpec
+
+
+def _reasoning_options(
+    preferences: tuple[ReasoningPreference, ...],
+) -> tuple[ConfigOptionSpec, ...]:
+    labels = {
+        ReasoningPreference.INHERIT: "Inherit",
+        ReasoningPreference.OFF: "Off",
+        ReasoningPreference.CLIENT: "From client",
+        ReasoningPreference.LOW: "Low",
+        ReasoningPreference.MEDIUM: "Medium",
+        ReasoningPreference.HIGH: "High",
+        ReasoningPreference.XHIGH: "X-High",
+        ReasoningPreference.MAX: "Max",
+    }
+    return tuple(
+        ConfigOptionSpec(preference.value, labels[preference])
+        for preference in preferences
+    )
+
+
+SECTIONS: tuple[ConfigSectionSpec, ...] = (
+    ConfigSectionSpec(
+        "providers",
+        "Providers",
+        "Provider keys, local endpoints, and proxy settings.",
+    ),
+    ConfigSectionSpec(
+        "models",
+        "Model Routing",
+        "Choose a model and effort together. Tier overrides can inherit the defaults.",
+    ),
+    ConfigSectionSpec(
+        "runtime",
+        "Runtime",
+        "Server API token, rate limits, timeouts, and process settings.",
+    ),
+    ConfigSectionSpec(
+        "messaging",
+        "Messaging",
+        "Discord, Telegram, CLI workspace, and session settings.",
+    ),
+    ConfigSectionSpec(
+        "voice",
+        "Voice",
+        "Voice note transcription settings.",
+    ),
+    ConfigSectionSpec(
+        "web_tools",
+        "Web Tools",
+        "Local Anthropic web_search and web_fetch behavior.",
+    ),
+    ConfigSectionSpec(
+        "diagnostics",
+        "Diagnostics",
+        "Logging and debugging flags.",
+        advanced=True,
+    ),
+    ConfigSectionSpec(
+        "smoke",
+        "Smoke Tests",
+        "Optional live smoke-test model overrides.",
+        advanced=True,
+    ),
+)
+
+
+_NON_PROVIDER_FIELDS: tuple[ConfigFieldSpec, ...] = (
+    ConfigFieldSpec(
+        "MODEL",
+        "Default Model",
+        "models",
+        "model",
+        description="Provider/model used when no tier-specific override applies.",
+    ),
+    ConfigFieldSpec(
+        "MODEL_FABLE",
+        "Fable Override",
+        "models",
+        "optional_model",
+        description="Select None to use the Default Model for Fable requests.",
+    ),
+    ConfigFieldSpec(
+        "MODEL_OPUS",
+        "Opus Override",
+        "models",
+        "optional_model",
+        description="Select None to use the Default Model for Opus requests.",
+    ),
+    ConfigFieldSpec(
+        "MODEL_SONNET",
+        "Sonnet Override",
+        "models",
+        "optional_model",
+        description="Select None to use the Default Model for Sonnet requests.",
+    ),
+    ConfigFieldSpec(
+        "MODEL_HAIKU",
+        "Haiku Override",
+        "models",
+        "optional_model",
+        description="Select None to use the Default Model for Haiku requests.",
+    ),
+    ConfigFieldSpec(
+        "MODEL_FALLBACKS",
+        "Fallback Models",
+        "models",
+        "model_list",
+        options=_reasoning_options(FALLBACK_REASONING_PREFERENCES),
+        description=(
+            "Tried in order when the selected provider/model fails before output "
+            "starts. Applies to every client. One request may reach multiple "
+            "providers and consume usage at each. Native Anthropic Messages requests "
+            "use only other Anthropic models as fallbacks."
+        ),
+    ),
+    ConfigFieldSpec(
+        "REASONING_POLICY",
+        "Default Effort",
+        "models",
+        "select",
+        options=_reasoning_options(ROOT_REASONING_PREFERENCES),
+        description=(
+            "Used by inherited routes and direct provider/model requests. From client "
+            "preserves CLI effort. Native Anthropic primary requests use client "
+            "thinking controls."
+        ),
+    ),
+    ConfigFieldSpec(
+        "REASONING_FABLE",
+        "Fable Effort",
+        "models",
+        "select",
+        options=_reasoning_options(ROUTE_REASONING_PREFERENCES),
+    ),
+    ConfigFieldSpec(
+        "REASONING_OPUS",
+        "Opus Effort",
+        "models",
+        "select",
+        options=_reasoning_options(ROUTE_REASONING_PREFERENCES),
+    ),
+    ConfigFieldSpec(
+        "REASONING_SONNET",
+        "Sonnet Effort",
+        "models",
+        "select",
+        options=_reasoning_options(ROUTE_REASONING_PREFERENCES),
+    ),
+    ConfigFieldSpec(
+        "REASONING_HAIKU",
+        "Haiku Effort",
+        "models",
+        "select",
+        options=_reasoning_options(ROUTE_REASONING_PREFERENCES),
+    ),
+    ConfigFieldSpec(
+        "PROXY_AUTH_ENABLED",
+        "Require API Authentication",
+        "runtime",
+        "boolean",
+        restart_required=True,
+        description="Require the retained API/CLI token on FCC API routes.",
+    ),
+    ConfigFieldSpec(
+        "ANTHROPIC_AUTH_TOKEN",
+        "API/CLI Auth Token",
+        "runtime",
+        "secret",
+        secret=True,
+        restart_required=True,
+        description=(
+            "Retained non-empty token passed to every harness. Authentication can be "
+            "disabled without clearing it."
+        ),
+    ),
+    ConfigFieldSpec(
+        "PROVIDER_RATE_LIMIT",
+        "Provider Rate Limit",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "PROVIDER_RATE_WINDOW",
+        "Provider Rate Window",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "PROVIDER_MAX_CONCURRENCY",
+        "Provider Max Concurrency",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "PROVIDER_MAX_ATTEMPTS",
+        "Provider Max Attempts",
+        "runtime",
+        "number",
+        description=(
+            "Total tries per model for one request, including the first. Retries, "
+            "mid-stream continuations, and model discovery all count against it."
+        ),
+    ),
+    ConfigFieldSpec(
+        "HTTP_READ_TIMEOUT",
+        "HTTP Read Timeout",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "HTTP_WRITE_TIMEOUT",
+        "HTTP Write Timeout",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "HTTP_CONNECT_TIMEOUT",
+        "HTTP Connect Timeout",
+        "runtime",
+        "number",
+    ),
+    ConfigFieldSpec(
+        "HOST",
+        "Server Host",
+        "runtime",
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "PORT",
+        "Server Port",
+        "runtime",
+        "number",
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_OPEN_BROWSER",
+        "Open Admin on Startup",
+        "runtime",
+        "boolean",
+        description="Open the Admin UI after the next fcc-server launch becomes healthy.",
+    ),
+    ConfigFieldSpec(
+        "MESSAGING_PLATFORM",
+        "Messaging Platform",
+        "messaging",
+        "select",
+        options=("telegram", "discord", "none"),
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "MESSAGING_RATE_LIMIT",
+        "Messaging Rate Limit",
+        "messaging",
+        "number",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "MESSAGING_RATE_WINDOW",
+        "Messaging Rate Window",
+        "messaging",
+        "number",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "TELEGRAM_BOT_TOKEN",
+        "Telegram Bot Token",
+        "messaging",
+        "secret",
+        secret=True,
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "ALLOWED_TELEGRAM_USER_ID",
+        "Allowed Telegram User ID",
+        "messaging",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "TELEGRAM_PROXY_URL",
+        "Telegram Proxy URL",
+        "messaging",
+        "secret",
+        secret=True,
+        session_sensitive=True,
+        description="Optional Telegram-only proxy, e.g. socks5://127.0.0.1:1080.",
+    ),
+    ConfigFieldSpec(
+        "DISCORD_BOT_TOKEN",
+        "Discord Bot Token",
+        "messaging",
+        "secret",
+        secret=True,
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "ALLOWED_DISCORD_CHANNELS",
+        "Allowed Discord Channels",
+        "messaging",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "ALLOWED_DIR",
+        "Allowed Directory",
+        "messaging",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "MAX_MESSAGE_LOG_ENTRIES_PER_CHAT",
+        "Max Tracked Messages Per Chat",
+        "messaging",
+        "number",
+        advanced=True,
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "VOICE_NOTE_ENABLED",
+        "Voice Notes",
+        "voice",
+        "boolean",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "WHISPER_DEVICE",
+        "Whisper Device",
+        "voice",
+        "select",
+        options=("cpu", "cuda", "nvidia_nim"),
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "WHISPER_MODEL",
+        "Whisper Model",
+        "voice",
+        session_sensitive=True,
+    ),
+    ConfigFieldSpec(
+        "ENABLE_WEB_SERVER_TOOLS",
+        "Web Server Tools",
+        "web_tools",
+        "boolean",
+        description=(
+            "Let Claude Code use WebSearch through FCC and allow forced local web "
+            "tools. Disable to prevent local web access."
+        ),
+    ),
+    ConfigFieldSpec(
+        "WEB_FETCH_ALLOWED_SCHEMES",
+        "Allowed Web Fetch Schemes",
+        "web_tools",
+    ),
+    ConfigFieldSpec(
+        "WEB_FETCH_ALLOW_PRIVATE_NETWORKS",
+        "Allow Private Networks",
+        "web_tools",
+        "boolean",
+    ),
+    ConfigFieldSpec(
+        "LOG_LEVEL",
+        "Log Level",
+        "diagnostics",
+        "select",
+        options=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "DEBUG_PLATFORM_EDITS",
+        "Debug Platform Edits",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "DEBUG_SUBAGENT_STACK",
+        "Debug Subagent Stack",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_RAW_API_PAYLOADS",
+        "Log Raw API Payloads",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_RAW_SSE_EVENTS",
+        "Log Raw SSE Events",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_API_ERROR_TRACEBACKS",
+        "Log API Error Tracebacks",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_RAW_MESSAGING_CONTENT",
+        "Log Raw Messaging Content",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_RAW_CLI_DIAGNOSTICS",
+        "Log Raw CLI Diagnostics",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "LOG_MESSAGING_ERROR_DETAILS",
+        "Log Messaging Error Details",
+        "diagnostics",
+        "boolean",
+        advanced=True,
+        restart_required=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_SMOKE_MODEL_MISTRAL_REASONING",
+        "Smoke Mistral Reasoning Model",
+        "smoke",
+        advanced=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_SMOKE_NIM_MODELS",
+        "Smoke NIM Models",
+        "smoke",
+        advanced=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_SMOKE_NIM_EXTRA_MODELS",
+        "Smoke NIM Extra Models",
+        "smoke",
+        advanced=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_SMOKE_OPENROUTER_FREE_MODELS",
+        "Smoke OpenRouter Free Models",
+        "smoke",
+        advanced=True,
+    ),
+    ConfigFieldSpec(
+        "FCC_SMOKE_OPENROUTER_FREE_EXTRA_MODELS",
+        "Smoke OpenRouter Free Extra Models",
+        "smoke",
+        advanced=True,
+    ),
+)
+
+
+def _catalog_smoke_fields() -> tuple[ConfigFieldSpec, ...]:
+    return tuple(
+        ConfigFieldSpec(
+            key=f"FCC_SMOKE_MODEL_{provider_id.upper()}",
+            label=f"Smoke {descriptor.display_name} Model",
+            section_id="smoke",
+            advanced=True,
+        )
+        for provider_id, descriptor in PROVIDER_CATALOG.items()
+    )
+
+
+FIELDS: tuple[ConfigFieldSpec, ...] = (
+    *provider_field_specs(),
+    *_NON_PROVIDER_FIELDS,
+    *_catalog_smoke_fields(),
+)
+FIELD_BY_KEY = {field.key: field for field in FIELDS}
