@@ -14,8 +14,6 @@ Calls: stdlib sqlite3, pathlib.
 # `refresh_one` / `search` signatures. Schema changes need a migration step.
 """
 
-from __future__ import annotations
-
 import re
 import sqlite3
 import time

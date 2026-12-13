@@ -15,8 +15,6 @@ Called by: optimizer.py (Layer 0 entry).
 Calls: _core.content_hash for the underlying SHA-256.
 """
 
-from __future__ import annotations
-
 from .._core import content_hash
 
 _EMPTY_SESSION = "empty"

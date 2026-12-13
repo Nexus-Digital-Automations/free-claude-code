@@ -9,8 +9,6 @@ Called by: repo_index/index.py.
 Calls: networkx (nx.pagerank), stdlib math/collections.
 """
 
-from __future__ import annotations
-
 import math
 from collections import Counter, defaultdict
 

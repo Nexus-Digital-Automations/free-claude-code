@@ -10,8 +10,6 @@ Called by: MCP client (Claude Code harness) over stdio.
 Calls: runner.detect_linter, runner.run_linter, digest.digest_rule.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 from collections import defaultdict
@@ -41,7 +39,7 @@ mcp = FastMCP(
     instructions=(
         "Run ruff or eslint and return findings grouped by rule, with one "
         "Ollama-digested explanation per rule. Avoids the 'one line per "
-        "violation × N violations' dump pattern. Auto-detects linter from "
+        "violation x N violations' dump pattern. Auto-detects linter from "
         "cwd; pass `linter=` to override. Pass `paths=` to scope the run."
     ),
     version=_VERSION,

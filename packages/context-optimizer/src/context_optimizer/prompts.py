@@ -12,8 +12,6 @@ Called by: tiers/tier0b.py, tiers/tier0c.py, tiers/tier0d.py.
 Calls: stdlib only (re).
 """
 
-from __future__ import annotations
-
 import re
 
 _DIGEST_TAG = re.compile(r"<digest>\s*(.*?)\s*</digest>", re.DOTALL)

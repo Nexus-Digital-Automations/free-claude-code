@@ -18,8 +18,6 @@ them so our package has no runtime dependency on aider. Update them by copying f
 aider/aider/queries/tree-sitter-language-pack/ on aider version bumps.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed

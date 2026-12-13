@@ -10,8 +10,6 @@ because dep_graph's HEAD-sha cache reads through to git itself; mocking
 git rev-parse would freeze a snapshot of one git version's behaviour.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

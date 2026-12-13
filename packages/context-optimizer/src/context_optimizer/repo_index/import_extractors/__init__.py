@@ -13,8 +13,6 @@ Routing through a dict keeps dep_graph.py free of language detail and makes
 it obvious where to add a language: a new module + one entry here.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 from .._types import ParsedFile

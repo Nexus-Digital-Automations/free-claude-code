@@ -10,8 +10,6 @@ Called by: server.handle_run.
 Calls: digest_core.digest, ollama_supervisor.OllamaSupervisor.ensure_ready.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 

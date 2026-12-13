@@ -15,8 +15,6 @@ Calls: digest_core.digest, OllamaSupervisor.ensure_ready,
 # @stable — optimizer.py depends on apply()'s signature.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from typing import TYPE_CHECKING
@@ -127,7 +125,7 @@ async def _digest_all(
             asyncio.gather(*coros, return_exceptions=False),
             timeout=settings.tier0b_digest_timeout_seconds,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "CONTEXT_OPT: tier0b batch_timeout count={} timeout_s={}",
             len(candidates),

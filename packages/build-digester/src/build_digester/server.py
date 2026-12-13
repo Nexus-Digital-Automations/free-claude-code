@@ -11,8 +11,6 @@ Called by: MCP client (Claude Code harness) over stdio.
 Calls: runner.detect_framework, runner.run_build, digest.digest_error_body.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 from pathlib import Path

@@ -5,8 +5,6 @@ Called by: optimizer.py.
 Calls: tiktoken (bundled dep) or tokenizers (HuggingFace, optional).
 """
 
-from __future__ import annotations
-
 import json
 from typing import Protocol
 
@@ -131,7 +129,7 @@ def count_tokens(
                 else:
                     try:
                         total += len(enc.encode(json.dumps(block)))
-                    except (TypeError, ValueError):
+                    except TypeError, ValueError:
                         total += len(enc.encode(str(block)))
         total += 4  # per-message framing
 

@@ -23,8 +23,6 @@ State diagram (per-process, single asyncio loop):
 # @stable — tiers/tier2.py and host apps call ensure_ready.
 """
 
-from __future__ import annotations
-
 import asyncio
 import subprocess
 import time

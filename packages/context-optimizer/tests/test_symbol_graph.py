@@ -10,8 +10,6 @@ HEAD-sha cache reads through to git itself; mocking would freeze a
 snapshot of one git version's behaviour.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

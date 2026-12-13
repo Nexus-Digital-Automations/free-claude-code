@@ -34,8 +34,6 @@ Public API (the MCP wrapper depends on these names verbatim):
     build_for_repo(repo_root)       -> SymbolGraph
 """
 
-from __future__ import annotations
-
 import os
 import subprocess
 import threading

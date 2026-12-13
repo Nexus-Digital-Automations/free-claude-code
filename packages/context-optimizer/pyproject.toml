@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "context-optimizer"
 version = "0.1.0"
 description = "Standalone autocompaction for LLM conversations — strips stale reasoning, deduplicates tool results, and summarizes old turns via local Ollama or any OpenAI-compatible provider."
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "pydantic>=2.0",
     "tiktoken>=0.7",
@@ -32,6 +32,8 @@ repo-index = [
 packages = ["src/context_optimizer"]
 
 [tool.ruff]
+# Lint with the repository rule set instead of ruff's version-dependent defaults.
+extend = "../../pyproject.toml"
 line-length = 88
 
 [tool.pytest.ini_options]

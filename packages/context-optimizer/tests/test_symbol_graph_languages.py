@@ -7,8 +7,6 @@ distinction) are explicitly tested as "ref-only" so we don't silently
 regress in either direction.
 """
 
-from __future__ import annotations
-
 import subprocess
 from pathlib import Path
 

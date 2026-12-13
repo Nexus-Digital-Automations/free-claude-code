@@ -15,8 +15,6 @@ Called by: server.handle_run.
 # defining its `parse` function below.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import re
@@ -93,7 +91,7 @@ async def run_build(
         )
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         exit_code = proc.returncode
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return RunResult(
             framework, [], None, None, None, f"{framework}_timeout after {timeout_s}s"
         )
@@ -133,19 +131,17 @@ def _parse_tsc(text: str) -> list[ErrorRecord]:
     We keep one record per matched line and put the matched substring in
     body so the digest layer has context to work with.
     """
-    out: list[ErrorRecord] = []
-    for match in _TSC_LINE.finditer(text):
-        out.append(
-            ErrorRecord(
-                framework="tsc",
-                file=match.group("file"),
-                line=int(match.group("line")),
-                code=match.group("code"),
-                summary=match.group("msg").strip(),
-                body=match.group(0),
-            )
+    return [
+        ErrorRecord(
+            framework="tsc",
+            file=match.group("file"),
+            line=int(match.group("line")),
+            code=match.group("code"),
+            summary=match.group("msg").strip(),
+            body=match.group(0),
         )
-    return out
+        for match in _TSC_LINE.finditer(text)
+    ]
 
 
 _MYPY_LINE = re.compile(

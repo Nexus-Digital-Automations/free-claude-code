@@ -9,8 +9,6 @@ the provider level. This tracker accumulates across streaming chunks and provide
 repo-index-scoped summary that correlates cache performance with prefix size.
 """
 
-from __future__ import annotations
-
 from loguru import logger
 
 from ._types import RequestCacheStats
@@ -78,7 +76,7 @@ def _extract_attr(obj: object, name: str) -> int | None:
         return None
     try:
         return int(val)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         # Surface coerce failures so cache-stats holes don't disappear silently
         # if a provider ever returns e.g. a string in a numeric token field.
         logger.debug(

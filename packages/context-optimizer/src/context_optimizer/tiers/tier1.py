@@ -8,8 +8,6 @@ Does NOT own: NLP cleanup (tier0) or LLM summarization (tier2).
 Called by: optimizer.py.
 """
 
-from __future__ import annotations
-
 from loguru import logger
 
 

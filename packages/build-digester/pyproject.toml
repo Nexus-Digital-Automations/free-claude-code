@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "build-digester"
 version = "0.1.0"
 description = "MCP server: run a build/typecheck, return errors-only with Ollama-digested error bodies."
-requires-python = ">=3.11"
+requires-python = ">=3.14"
 dependencies = [
     "fastmcp>=2.0",
     "loguru>=0.7",
@@ -23,4 +23,6 @@ packages = ["src/build_digester"]
 context-optimizer = { path = "../context-optimizer", editable = true }
 
 [tool.ruff]
+# Lint with the repository rule set instead of ruff's version-dependent defaults.
+extend = "../../pyproject.toml"
 line-length = 88

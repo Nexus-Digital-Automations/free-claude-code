@@ -6,8 +6,6 @@ Verifies the three-signal error classifier and the stub-input transform.
 Pure-Python; no Ollama/network dependencies.
 """
 
-from __future__ import annotations
-
 from context_optimizer.settings import ContextOptimizerSettings
 from context_optimizer.tiers import tier0e
 

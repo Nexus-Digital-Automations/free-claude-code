@@ -7,4 +7,4 @@ All other modules are internal — import them directly only from within repo_in
 from .cache_stats import CacheStatsTracker
 from .index import LoadedIndex, RepoIndex
 
-__all__ = ["RepoIndex", "LoadedIndex", "CacheStatsTracker"]
+__all__ = ["CacheStatsTracker", "LoadedIndex", "RepoIndex"]

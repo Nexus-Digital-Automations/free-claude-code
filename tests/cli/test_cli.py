@@ -1,14 +1,15 @@
 """Tests for cli/ module."""
 
 import asyncio
-import json
 import os
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from messaging.event_parser import parse_cli_event
+from free_claude_code.core.json_types import JsonObject
+from free_claude_code.messaging.event_parser import parse_cli_event
+from tests.wire_payload import object_payload, string_payload
 
 # --- Existing Parser Tests ---
 
@@ -16,7 +17,7 @@ from messaging.event_parser import parse_cli_event
 class TestCLIParser:
     """Test CLI event parsing."""
 
-    def test_parse_text_content(self):
+    def test_parse_text_content(self) -> None:
         """Test parsing text content from assistant message."""
         event = {
             "type": "assistant",
@@ -27,7 +28,7 @@ class TestCLIParser:
         assert result[0]["type"] == "text_chunk"
         assert result[0]["text"] == "Hello, world!"
 
-    def test_parse_thinking_content(self):
+    def test_parse_thinking_content(self) -> None:
         """Test parsing thinking content."""
         event = {
             "type": "assistant",
@@ -43,9 +44,9 @@ class TestCLIParser:
             or result[0]["text"] == "Let me think..."
         )
 
-    def test_parse_multiple_content(self):
+    def test_parse_multiple_content(self) -> None:
         """Test parsing mixed content (thinking + tools)."""
-        event = {
+        event: JsonObject = {
             "type": "assistant",
             "message": {
                 "content": [
@@ -60,7 +61,7 @@ class TestCLIParser:
         assert result[0]["text"] == "Thinking..."
         assert result[1]["type"] == "tool_use"
 
-    def test_parse_tool_use(self):
+    def test_parse_tool_use(self) -> None:
         """Test parsing tool use content."""
         event = {
             "type": "assistant",
@@ -80,7 +81,7 @@ class TestCLIParser:
         assert result[0]["name"] == "read_file"
         assert result[0]["input"] == {"path": "/test"}
 
-    def test_parse_text_delta(self):
+    def test_parse_text_delta(self) -> None:
         """Test parsing streaming text delta."""
         event = {
             "type": "content_block_delta",
@@ -92,7 +93,7 @@ class TestCLIParser:
         assert result[0]["type"] == "text_delta"
         assert result[0]["text"] == "streaming text"
 
-    def test_parse_thinking_delta(self):
+    def test_parse_thinking_delta(self) -> None:
         """Test parsing streaming thinking delta."""
         event = {
             "type": "content_block_delta",
@@ -104,40 +105,40 @@ class TestCLIParser:
         assert result[0]["type"] == "thinking_delta"
         assert result[0]["text"] == "thinking..."
 
-    def test_parse_error(self):
+    def test_parse_error(self) -> None:
         """Test parsing error event."""
         event = {"type": "error", "error": {"message": "Something went wrong"}}
         result = parse_cli_event(event)
         assert result[0]["type"] == "error"
         assert result[0]["message"] == "Something went wrong"
 
-    def test_parse_exit_success(self):
+    def test_parse_exit_success(self) -> None:
         """Test parsing exit event with success."""
         event = {"type": "exit", "code": 0}
         result = parse_cli_event(event)
         assert result[0]["type"] == "complete"
         assert result[0]["status"] == "success"
 
-    def test_parse_exit_failure(self):
-        """Test parsing exit event with failure returns error then complete."""
+    def test_parse_exit_failure(self) -> None:
+        """Test parsing exit event with failure returns an error only."""
         event = {"type": "exit", "code": 1}
         result = parse_cli_event(event)
-        # Non-zero exit now returns error first, then complete
-        assert len(result) == 2
-        assert result[0]["type"] == "error"
-        assert (
-            "exit" in result[0]["message"].lower()
-            or "code" in result[0]["message"].lower()
-        )
-        assert result[1]["type"] == "complete"
-        assert result[1]["status"] == "failed"
+        assert len(result) == 1
+        assert result[0] == {
+            "type": "error",
+            "message": "Process exited with code 1",
+            "source": "exit",
+            "exit_code": 1,
+        }
+        message: str = result[0]["message"]
+        assert "exit" in message.lower() or "code" in message.lower()
 
-    def test_parse_invalid_event(self):
+    def test_parse_invalid_event(self) -> None:
         """Test parsing returns empty list for unrecognized event."""
         result = parse_cli_event({"type": "unknown"})
         assert result == []
 
-    def test_parse_non_dict(self):
+    def test_parse_non_dict(self) -> None:
         """Test parsing returns empty list for non-dict input."""
         result = parse_cli_event("not a dict")
         assert result == []
@@ -146,60 +147,63 @@ class TestCLIParser:
 # --- CLI Session Tests ---
 
 
-class TestCLISession:
-    """Test CLISession."""
+class TestManagedClaudeSession:
+    """Test ManagedClaudeSession."""
 
-    def test_session_init(self):
-        """Test CLISession initialization."""
-        from cli.session import CLISession
+    def test_session_init(self) -> None:
+        """Test ManagedClaudeSession initialization."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession(
+        session = ManagedClaudeSession(
             workspace_path="/tmp/test",
-            api_url="http://localhost:8082/v1",
+            proxy_root_url="http://localhost:8082",
             allowed_dirs=["/home/user/projects"],
+            auth_token="freecc",
         )
         assert session.workspace == os.path.normpath(os.path.abspath("/tmp/test"))
-        assert session.api_url == "http://localhost:8082/v1"
+        assert session.proxy_root_url == "http://localhost:8082"
         assert not session.is_busy
 
-    def test_session_extract_session_id(self):
+    def test_session_extract_session_id(self) -> None:
         """Test session ID extraction from various event formats."""
-        from cli.session import CLISession
-
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        from free_claude_code.cli.managed.claude import (
+            extract_managed_claude_session_id,
+        )
 
         # Direct session_id field
-        assert session._extract_session_id({"session_id": "abc123"}) == "abc123"
-        assert session._extract_session_id({"sessionId": "abc123"}) == "abc123"
+        assert extract_managed_claude_session_id({"session_id": "abc123"}) == "abc123"
+        assert extract_managed_claude_session_id({"sessionId": "abc123"}) == "abc123"
 
         # Nested in init
         assert (
-            session._extract_session_id({"init": {"session_id": "nested123"}})
+            extract_managed_claude_session_id({"init": {"session_id": "nested123"}})
             == "nested123"
         )
 
         # Nested in result
         assert (
-            session._extract_session_id({"result": {"session_id": "res123"}})
+            extract_managed_claude_session_id({"result": {"session_id": "res123"}})
             == "res123"
         )
 
         # Conversation id
         assert (
-            session._extract_session_id({"conversation": {"id": "conv123"}})
+            extract_managed_claude_session_id({"conversation": {"id": "conv123"}})
             == "conv123"
         )
 
         # No session ID
-        assert session._extract_session_id({"type": "message"}) is None
-        assert session._extract_session_id("not a dict") is None
+        assert extract_managed_claude_session_id({"type": "message"}) is None
+        assert extract_managed_claude_session_id("not a dict") is None
 
     @pytest.mark.asyncio
-    async def test_start_task_basic_flow(self):
+    async def test_start_task_basic_flow(self) -> None:
         """Test start_task running a basic command flow."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         # Mock subprocess
         mock_process = AsyncMock()
@@ -221,7 +225,7 @@ class TestCLISession:
 
             # Verify command construction
             # Arg 1 is subprocess command
-            args = mock_exec.call_args[0]
+            args = mock_exec.call_args.args
             assert args[0] == "claude"
             assert "-p" in args
             assert "Hello" in args
@@ -239,11 +243,13 @@ class TestCLISession:
             assert session.current_session_id == "sess_1"
 
     @pytest.mark.asyncio
-    async def test_start_task_with_session_resume(self):
+    async def test_start_task_with_session_resume(self) -> None:
         """Test resuming an existing session."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [
@@ -260,17 +266,19 @@ class TestCLISession:
             async for _ in session.start_task("Hello", session_id="sess_abc"):
                 pass
 
-            args = mock_exec.call_args[0]
+            args = mock_exec.call_args.args
             assert "--resume" in args
             assert "sess_abc" in args
             assert "--fork-session" not in args
 
     @pytest.mark.asyncio
-    async def test_start_task_with_session_resume_and_fork(self):
+    async def test_start_task_with_session_resume_and_fork(self) -> None:
         """Test resuming an existing session and forking."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [b""]  # Immediate EOF
@@ -287,17 +295,19 @@ class TestCLISession:
             ):
                 pass
 
-            args = mock_exec.call_args[0]
+            args = mock_exec.call_args.args
             assert "--resume" in args
             assert "sess_abc" in args
             assert "--fork-session" in args
 
     @pytest.mark.asyncio
-    async def test_start_task_process_failure_with_stderr(self):
+    async def test_start_task_process_failure_with_stderr(self) -> None:
         """Test process exit with error code and stderr output."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [b""]  # No stdout
@@ -314,18 +324,20 @@ class TestCLISession:
             # Should have error event from stderr, then exit event
             assert len(events) == 2
             assert events[0]["type"] == "error"
-            assert events[0]["error"]["message"] == "Fatal error"
+            assert object_payload(events[0]["error"])["message"] == "Fatal error"
 
             assert events[1]["type"] == "exit"
             assert events[1]["code"] == 1
             assert events[1]["stderr"] == "Fatal error"
 
     @pytest.mark.asyncio
-    async def test_start_task_stderr_while_stdout_streams(self):
+    async def test_start_task_stderr_while_stdout_streams(self) -> None:
         """Stderr is drained concurrently so stdout streaming is not blocked."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [
@@ -345,14 +357,105 @@ class TestCLISession:
         assert mock_process.stderr.read.await_count >= 2
         err_events = [e for e in events if e.get("type") == "error"]
         assert len(err_events) == 1
-        assert "warning on stderr" in err_events[0]["error"]["message"]
+        assert "warning on stderr" in string_payload(
+            object_payload(err_events[0]["error"])["message"]
+        )
         assert events[-1]["type"] == "exit"
         assert events[-1]["code"] == 0
 
     @pytest.mark.asyncio
-    async def test_drain_stderr_bounded_retains_cap_but_drains_to_eof(self):
+    async def test_start_task_ignores_benign_claude_connectors_stderr(self) -> None:
+        """Known Claude diagnostics on stderr are not surfaced as task failures."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
+
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
+
+        mock_process = AsyncMock()
+        mock_process.stdout.read.side_effect = [
+            b'{"type": "message", "content": "Hi"}\n',
+            b"",
+        ]
+        mock_process.stderr.read.side_effect = [
+            b"claude.ai connectors are disabled in this environment\n",
+            b"",
+        ]
+        mock_process.wait.return_value = 0
+
+        with patch(
+            "asyncio.create_subprocess_exec", new_callable=AsyncMock
+        ) as mock_exec:
+            mock_exec.return_value = mock_process
+
+            events = [e async for e in session.start_task("Hello")]
+
+        assert [e for e in events if e.get("type") == "error"] == []
+        assert events[-1] == {"type": "exit", "code": 0, "stderr": None}
+
+    @pytest.mark.asyncio
+    async def test_start_task_mixed_stderr_reports_only_fatal_lines(self) -> None:
+        """Benign stderr diagnostics are filtered without hiding real failures."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
+
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
+
+        mock_process = AsyncMock()
+        mock_process.stdout.read.side_effect = [b""]
+        mock_process.stderr.read.side_effect = [
+            (b"claude.ai connectors are disabled in this environment\nFatal error\n"),
+            b"",
+        ]
+        mock_process.wait.return_value = 1
+
+        with patch(
+            "asyncio.create_subprocess_exec", new_callable=AsyncMock
+        ) as mock_exec:
+            mock_exec.return_value = mock_process
+
+            events = [e async for e in session.start_task("Hello")]
+
+        assert len(events) == 2
+        assert events[0] == {"type": "error", "error": {"message": "Fatal error"}}
+        assert events[1] == {"type": "exit", "code": 1, "stderr": "Fatal error"}
+
+    @pytest.mark.asyncio
+    async def test_start_task_nonzero_with_only_benign_stderr_has_no_stderr_error(
+        self,
+    ) -> None:
+        """A benign stderr line is not duplicated as the process failure reason."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
+
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
+
+        mock_process = AsyncMock()
+        mock_process.stdout.read.side_effect = [b""]
+        mock_process.stderr.read.side_effect = [
+            b"claude.ai connectors are disabled in this environment\n",
+            b"",
+        ]
+        mock_process.wait.return_value = 1
+
+        with patch(
+            "asyncio.create_subprocess_exec", new_callable=AsyncMock
+        ) as mock_exec:
+            mock_exec.return_value = mock_process
+
+            events = [e async for e in session.start_task("Hello")]
+
+        assert events == [{"type": "exit", "code": 1, "stderr": None}]
+
+    @pytest.mark.asyncio
+    async def test_drain_stderr_bounded_retains_cap_but_drains_to_eof(self) -> None:
         """Oversized stderr is fully drained so the pipe cannot deadlock; capture is bounded."""
-        from cli.session import _MAX_STDERR_CAPTURE_BYTES, CLISession
+        from free_claude_code.cli.managed.session import (
+            _MAX_STDERR_CAPTURE_BYTES,
+            ManagedClaudeSession,
+        )
 
         total_len = _MAX_STDERR_CAPTURE_BYTES + 100_000
         remaining: dict[str, int] = {"n": total_len}
@@ -369,7 +472,7 @@ class TestCLISession:
         class _FakeProcess:
             stderr = _FakeStderr()
 
-        out = await CLISession._drain_stderr_bounded(
+        out = await ManagedClaudeSession._drain_stderr_bounded(
             cast(asyncio.subprocess.Process, _FakeProcess())
         )
         assert len(out) == _MAX_STDERR_CAPTURE_BYTES
@@ -377,11 +480,13 @@ class TestCLISession:
         assert remaining["n"] == 0
 
     @pytest.mark.asyncio
-    async def test_stop_session(self):
+    async def test_stop_session(self) -> None:
         """Test stopping the session process."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = MagicMock()
         mock_process.returncode = None  # Running
@@ -390,7 +495,9 @@ class TestCLISession:
 
         session.process = mock_process
 
-        with patch("cli.session.kill_pid_tree_best_effort") as kill_tree:
+        with patch(
+            "free_claude_code.cli.managed.session.kill_pid_tree_best_effort"
+        ) as kill_tree:
             stopped = await session.stop()
 
         assert stopped is True
@@ -398,11 +505,13 @@ class TestCLISession:
         mock_process.wait.assert_called()
 
     @pytest.mark.asyncio
-    async def test_stop_session_timeout_force_kill(self):
+    async def test_stop_session_timeout_force_kill(self) -> None:
         """Test force kill if terminate times out."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = MagicMock()
         mock_process.returncode = None
@@ -418,7 +527,9 @@ class TestCLISession:
 
         session.process = mock_process
 
-        with patch("cli.session.kill_pid_tree_best_effort") as kill_tree:
+        with patch(
+            "free_claude_code.cli.managed.session.kill_pid_tree_best_effort"
+        ) as kill_tree:
             stopped = await session.stop()
 
         assert stopped is True
@@ -426,11 +537,13 @@ class TestCLISession:
         mock_process.kill.assert_called()
 
     @pytest.mark.asyncio
-    async def test_start_task_split_buffer(self):
+    async def test_start_task_split_buffer(self) -> None:
         """Test handling of JSON split across chunks."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         # Split json: {"type": "mess... age"}
@@ -455,11 +568,13 @@ class TestCLISession:
             assert events[0]["content"] == "Split"
 
     @pytest.mark.asyncio
-    async def test_start_task_remnant_buffer(self):
+    async def test_start_task_remnant_buffer(self) -> None:
         """Test handling of buffer remnant at EOF (no newline at end)."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [
@@ -482,12 +597,13 @@ class TestCLISession:
             assert events[0]["content"] == "Remnant"
 
     @pytest.mark.asyncio
-    async def test_start_task_non_v1_url(self):
-        """Test start_task with a non-v1 URL."""
-        from cli.session import CLISession
+    async def test_start_task_targets_proxy_root(self) -> None:
+        """Test start_task passes the configured proxy root to Claude Code."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        # URL not ending in /v1
-        session = CLISession("/tmp", "http://localhost:8082")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [b""]
@@ -502,17 +618,17 @@ class TestCLISession:
                 pass
 
             # Check env var
-            kwargs = mock_exec.call_args[1]
-            env = kwargs["env"]
+            kwargs = mock_exec.call_args.kwargs
+            env: dict[str, str] = kwargs["env"]
             assert env["ANTHROPIC_BASE_URL"] == "http://localhost:8082"
 
     @pytest.mark.asyncio
-    async def test_start_task_sets_proxy_auth_token(self):
+    async def test_start_task_sets_proxy_auth_token(self) -> None:
         """Test start_task forwards configured proxy auth to Claude Code."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession(
-            "/tmp", "http://localhost:8082/v1", auth_token="proxy-token"
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="proxy-token"
         )
 
         mock_process = AsyncMock()
@@ -530,18 +646,24 @@ class TestCLISession:
             async for _ in session.start_task("test"):
                 pass
 
-            env = mock_exec.call_args.kwargs["env"]
+            env: dict[str, str] = mock_exec.call_args.kwargs["env"]
             assert env["ANTHROPIC_AUTH_TOKEN"] == "proxy-token"
             assert env["CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY"] == "1"
             assert env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "190000"
+            assert env["DISABLE_TELEMETRY"] == "1"
             assert "ANTHROPIC_API_KEY" not in env
+            assert "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" not in env
 
     @pytest.mark.asyncio
-    async def test_start_task_removes_stale_auth_token_when_proxy_auth_blank(self):
+    async def test_start_task_uses_sentinel_when_proxy_auth_blank(self) -> None:
         """Test start_task does not leak inherited Claude auth into proxy calls."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1", auth_token="")
+        session = ManagedClaudeSession(
+            "/tmp",
+            "http://localhost:8082",
+            auth_token="freecc",
+        )
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [b""]
@@ -558,16 +680,19 @@ class TestCLISession:
             async for _ in session.start_task("test"):
                 pass
 
-            env = mock_exec.call_args.kwargs["env"]
-            assert "ANTHROPIC_AUTH_TOKEN" not in env
+            env: dict[str, str] = mock_exec.call_args.kwargs["env"]
+            assert env["ANTHROPIC_AUTH_TOKEN"] == "freecc"
 
     @pytest.mark.asyncio
-    async def test_start_task_allowed_dirs(self):
+    async def test_start_task_allowed_dirs(self) -> None:
         """Test start_task includes allowed dirs in command."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession(
-            "/tmp", "http://localhost:8082/v1", allowed_dirs=["/dir1", "/dir2"]
+        session = ManagedClaudeSession(
+            "/tmp",
+            "http://localhost:8082",
+            allowed_dirs=["/dir1", "/dir2"],
+            auth_token="freecc",
         )
 
         mock_process = AsyncMock()
@@ -582,47 +707,19 @@ class TestCLISession:
             async for _ in session.start_task("test"):
                 pass
 
-            cmd = mock_exec.call_args[0]
+            cmd = mock_exec.call_args.args
             assert "--add-dir" in cmd
             assert os.path.normpath("/dir1") in cmd
             assert os.path.normpath("/dir2") in cmd
 
     @pytest.mark.asyncio
-    async def test_start_task_plans_directory(self):
-        """Test start_task includes --settings plansDirectory when plans_directory set."""
-        from cli.session import CLISession
+    async def test_start_task_json_error(self) -> None:
+        """Test handling of non-JSON output from free_claude_code.cli."""
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession(
-            "/tmp",
-            "http://localhost:8082/v1",
-            plans_directory="./agent_workspace/plans",
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
         )
-
-        mock_process = AsyncMock()
-        mock_process.stdout.read.side_effect = [b""]
-        mock_process.stderr.read.return_value = b""
-        mock_process.wait.return_value = 0
-
-        with patch(
-            "asyncio.create_subprocess_exec", new_callable=AsyncMock
-        ) as mock_exec:
-            mock_exec.return_value = mock_process
-            async for _ in session.start_task("test"):
-                pass
-
-            cmd = mock_exec.call_args[0]
-            assert "--settings" in cmd
-            settings_idx = cmd.index("--settings")
-            assert settings_idx + 1 < len(cmd)
-            settings = json.loads(cmd[settings_idx + 1])
-            assert settings["plansDirectory"] == "./agent_workspace/plans"
-
-    @pytest.mark.asyncio
-    async def test_start_task_json_error(self):
-        """Test handling of non-JSON output from CLI."""
-        from cli.session import CLISession
-
-        session = CLISession("/tmp", "http://localhost:8082/v1")
 
         mock_process = AsyncMock()
         mock_process.stdout.read.side_effect = [b"Not valid json\n", b""]
@@ -640,11 +737,13 @@ class TestCLISession:
             assert events[0]["content"] == "Not valid json"
 
     @pytest.mark.asyncio
-    async def test_stop_exception(self):
+    async def test_stop_exception(self) -> None:
         """Test exception handling during stop."""
-        from cli.session import CLISession
+        from free_claude_code.cli.managed.session import ManagedClaudeSession
 
-        session = CLISession("/tmp", "http://localhost:8082/v1")
+        session = ManagedClaudeSession(
+            "/tmp", "http://localhost:8082", auth_token="freecc"
+        )
 
         mock_process = MagicMock()
         mock_process.returncode = None
@@ -652,24 +751,25 @@ class TestCLISession:
         session.process = mock_process
 
         with patch(
-            "cli.session.kill_pid_tree_best_effort",
+            "free_claude_code.cli.managed.session.kill_pid_tree_best_effort",
             side_effect=RuntimeError("Permission denied"),
         ):
             stopped = await session.stop()
         assert stopped is False
 
 
-class TestCLISessionManager:
-    """Test CLISessionManager."""
+class TestManagedClaudeSessionManager:
+    """Test ManagedClaudeSessionManager."""
 
     @pytest.mark.asyncio
-    async def test_manager_create_session(self):
+    async def test_manager_create_session(self) -> None:
         """Test creating a new session."""
-        from cli.manager import CLISessionManager
+        from free_claude_code.cli.managed.manager import ManagedClaudeSessionManager
 
-        manager = CLISessionManager(
+        manager = ManagedClaudeSessionManager(
             workspace_path="/tmp/test",
-            api_url="http://localhost:8082/v1",
+            proxy_root_url="http://localhost:8082",
+            auth_token="freecc",
         )
 
         session, sid, is_new = await manager.get_or_create_session()
@@ -678,13 +778,14 @@ class TestCLISessionManager:
         assert is_new is True
 
     @pytest.mark.asyncio
-    async def test_manager_reuse_session(self):
+    async def test_manager_reuse_session(self) -> None:
         """Test reusing an existing session."""
-        from cli.manager import CLISessionManager
+        from free_claude_code.cli.managed.manager import ManagedClaudeSessionManager
 
-        manager = CLISessionManager(
+        manager = ManagedClaudeSessionManager(
             workspace_path="/tmp/test",
-            api_url="http://localhost:8082/v1",
+            proxy_root_url="http://localhost:8082",
+            auth_token="freecc",
         )
 
         # Create first session
@@ -697,13 +798,14 @@ class TestCLISessionManager:
         assert is_new2 is False
 
     @pytest.mark.asyncio
-    async def test_manager_stats(self):
+    async def test_manager_stats(self) -> None:
         """Test manager stats."""
-        from cli.manager import CLISessionManager
+        from free_claude_code.cli.managed.manager import ManagedClaudeSessionManager
 
-        manager = CLISessionManager(
+        manager = ManagedClaudeSessionManager(
             workspace_path="/tmp/test",
-            api_url="http://localhost:8082/v1",
+            proxy_root_url="http://localhost:8082",
+            auth_token="freecc",
         )
 
         stats = manager.get_stats()

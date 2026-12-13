@@ -11,8 +11,6 @@ Two layers:
     untouched.
 """
 
-from __future__ import annotations
-
 import socket
 
 import httpx

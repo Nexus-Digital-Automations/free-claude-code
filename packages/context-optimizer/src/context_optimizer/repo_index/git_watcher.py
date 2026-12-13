@@ -5,9 +5,8 @@ Called by: repo_index/index.py (get_head_tree_sha), optimizer.py (optional GitWa
 Calls: subprocess (git), gitpython (optional), asyncio.
 """
 
-from __future__ import annotations
-
 import asyncio
+import contextlib
 import subprocess
 from collections.abc import Awaitable, Callable
 
@@ -32,7 +31,7 @@ def get_head_tree_sha(repo_root: str) -> str | None:
         try:
             repo = Repo(repo_root, search_parent_directories=False)
             return repo.head.commit.tree.hexsha
-        except (InvalidGitRepositoryError, NoSuchPathError, ValueError):
+        except InvalidGitRepositoryError, NoSuchPathError, ValueError:
             pass
         except Exception as exc:
             logger.debug(
@@ -96,10 +95,8 @@ class GitWatcher:
         if self._task is None:
             return
         self._task.cancel()
-        try:
+        with contextlib.suppress(asyncio.CancelledError):
             await self._task
-        except asyncio.CancelledError:
-            pass
         self._task = None
         logger.info("REPO_INDEX: git_watcher stopped root={}", self._repo_root)
 

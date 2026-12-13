@@ -1,4 +1,5 @@
 import pytest
+
 from context_optimizer.optimizer import ContextOptimizer
 
 

@@ -8,8 +8,6 @@ Calls: asyncio.create_subprocess_exec (argv form, no shell — safe by design).
 # @internal — server.py is the only caller; safe to refactor parser internals.
 """
 
-from __future__ import annotations
-
 import asyncio
 import re
 import time
@@ -84,7 +82,7 @@ async def run_pytest(
             stderr=asyncio.subprocess.STDOUT,
         )
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return RunResult(
             None, None, None, None, [], f"pytest_timeout after {timeout_s}s"
         )

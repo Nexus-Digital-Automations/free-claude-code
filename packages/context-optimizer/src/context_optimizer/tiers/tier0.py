@@ -10,8 +10,6 @@ Does NOT own: thinking-block removal (tier1.py) or LLM summarization.
 Called by: optimizer.py.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 

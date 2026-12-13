@@ -15,8 +15,6 @@ Calls: jedi.Script, jedi.Project.
 # extension or an explicit `language` argument from the MCP caller.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 

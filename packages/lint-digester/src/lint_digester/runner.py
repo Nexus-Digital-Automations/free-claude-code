@@ -14,8 +14,6 @@ Does NOT own: digest call (digest.py) or MCP surface (server.py).
 # `parse` function below.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import time
@@ -88,7 +86,7 @@ async def run_linter(
             timeout=timeout_s,
         )
         exit_code = proc.returncode
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return RunResult(linter, [], None, None, f"{linter}_timeout after {timeout_s}s")
     except FileNotFoundError:
         return RunResult(
@@ -151,19 +149,17 @@ def _parse_eslint(text: str) -> list[Finding]:
     out: list[Finding] = []
     for file_result in payload:
         path = str(file_result.get("filePath", ""))
-        for msg in file_result.get("messages", []):
-            out.append(
-                Finding(
-                    linter="eslint",
-                    rule_id=str(msg.get("ruleId") or "unknown"),
-                    file=path,
-                    line=int(msg["line"]) if msg.get("line") is not None else None,
-                    column=int(msg["column"])
-                    if msg.get("column") is not None
-                    else None,
-                    message=str(msg.get("message", "")),
-                )
+        out.extend(
+            Finding(
+                linter="eslint",
+                rule_id=str(msg.get("ruleId") or "unknown"),
+                file=path,
+                line=int(msg["line"]) if msg.get("line") is not None else None,
+                column=int(msg["column"]) if msg.get("column") is not None else None,
+                message=str(msg.get("message", "")),
             )
+            for msg in file_result.get("messages", [])
+        )
     return out
 
 

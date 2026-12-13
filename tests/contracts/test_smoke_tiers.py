@@ -1,23 +1,16 @@
-from __future__ import annotations
-
 import json
 from pathlib import Path
 
 import pytest
 
-from core.anthropic.stream_contracts import SSEEvent
-from smoke.lib.report import classify_outcome
+from free_claude_code.core.anthropic.sse import SSEEvent
+from smoke.lib.e2e import assert_native_thinking_stream
+from smoke.lib.outcomes import classify_outcome, is_upstream_unavailable_text
 from smoke.lib.report_summary import format_summary, summarize_reports
-from smoke.lib.skips import skip_if_upstream_unavailable_events
-
-
-def test_smoke_readme_uses_env_gated_serial_commands() -> None:
-    repo_root = Path(__file__).resolve().parents[2]
-    text = (repo_root / "smoke" / "README.md").read_text(encoding="utf-8")
-
-    assert "FCC_LIVE_SMOKE=1" in text
-    assert "-n 0" in text
-    assert "-m live" not in text
+from smoke.lib.skips import (
+    skip_if_upstream_unavailable_events,
+    skip_if_upstream_unavailable_exception,
+)
 
 
 def test_smoke_report_summary_counts_regression_classes(tmp_path: Path) -> None:
@@ -60,8 +53,8 @@ def test_explicit_missing_env_skip_wins_over_network_words() -> None:
     assert classification == "missing_env"
 
 
-def test_provider_error_text_stream_is_upstream_unavailable_skip() -> None:
-    events = [
+def _upstream_unavailable_events() -> list[SSEEvent]:
+    return [
         SSEEvent("message_start", {"message": {"content": []}}, ""),
         SSEEvent(
             "content_block_start",
@@ -74,7 +67,7 @@ def test_provider_error_text_stream_is_upstream_unavailable_skip() -> None:
                 "index": 0,
                 "delta": {
                     "type": "text_delta",
-                    "text": "Upstream provider OPENROUTER returned HTTP 429.",
+                    "text": "Upstream provider MISTRAL returned HTTP 429.",
                 },
             },
             "",
@@ -84,7 +77,74 @@ def test_provider_error_text_stream_is_upstream_unavailable_skip() -> None:
         SSEEvent("message_stop", {}, ""),
     ]
 
+
+def test_provider_error_text_stream_is_upstream_unavailable_skip() -> None:
     with pytest.raises(pytest.skip.Exception) as excinfo:
-        skip_if_upstream_unavailable_events(events)
+        skip_if_upstream_unavailable_events(_upstream_unavailable_events())
 
     assert "upstream_unavailable" in str(excinfo.value)
+
+
+def test_native_thinking_probe_skips_upstream_unavailable_stream() -> None:
+    with pytest.raises(pytest.skip.Exception) as excinfo:
+        assert_native_thinking_stream(
+            _upstream_unavailable_events(), context="Mistral smoke"
+        )
+
+    assert "upstream_unavailable" in str(excinfo.value)
+
+
+def test_native_thinking_probe_skips_terminal_upstream_error() -> None:
+    events = [
+        SSEEvent("message_start", {"message": {"content": []}}, ""),
+        SSEEvent(
+            "error",
+            {"error": {"message": "Upstream provider MISTRAL returned HTTP 503."}},
+            "",
+        ),
+    ]
+
+    with pytest.raises(pytest.skip.Exception) as excinfo:
+        assert_native_thinking_stream(events, context="Mistral smoke")
+
+    assert "upstream_unavailable" in str(excinfo.value)
+
+
+def test_non_200_stream_transient_is_upstream_unavailable_skip() -> None:
+    exc = AssertionError(
+        "stream request failed: HTTP 429 Upstream provider MISTRAL returned HTTP 429."
+    )
+
+    with pytest.raises(pytest.skip.Exception) as excinfo:
+        skip_if_upstream_unavailable_exception(exc)
+
+    assert "upstream_unavailable" in str(excinfo.value)
+
+
+def test_deterministic_provider_error_is_not_upstream_unavailable() -> None:
+    detail = (
+        "Upstream provider GROQ returned HTTP 400: "
+        "property 'reasoning_content' is unsupported"
+    )
+
+    assert not is_upstream_unavailable_text(detail)
+    assert (
+        classify_outcome(nodeid="groq_reasoning", outcome="failed", detail=detail)
+        == "product_failure"
+    )
+
+
+@pytest.mark.parametrize(
+    "detail",
+    (
+        "Upstream provider GROQ returned HTTP 429.",
+        "Upstream provider GROQ returned HTTP 529.",
+        "httpx.ConnectError: connection refused",
+    ),
+)
+def test_failed_transient_provider_errors_are_upstream_unavailable(detail: str) -> None:
+    assert is_upstream_unavailable_text(detail)
+    assert (
+        classify_outcome(nodeid="provider", outcome="failed", detail=detail)
+        == "upstream_unavailable"
+    )

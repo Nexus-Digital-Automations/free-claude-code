@@ -2,16 +2,21 @@ version: 2
 updates:
   - package-ecosystem: "uv"
     directory: "/"
+    versioning-strategy: increase
+    commit-message:
+      prefix: "patch"
     schedule:
-      interval: "weekly"
+      interval: "daily"
+    # Fork: wait a week before adopting a new release.
     cooldown:
       default-days: 7
     groups:
-      minor-and-patch:
-        update-types: ["minor", "patch"]
+      dependencies:
+        patterns: ["*"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "daily"
+    # Fork: wait a week before adopting a new release.
     cooldown:
       default-days: 7

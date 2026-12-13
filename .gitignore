@@ -6,14 +6,7 @@ __pycache__
 .serena
 .venv
 agent_workspace
-# secrets / credential material (never commit)
 .env
-.env.*
-*.key
-*.pem
-*.p12
-*credentials*
-*secrets*
 /logs/
 server.log
 /server.*.log
@@ -21,7 +14,16 @@ debug-*.log
 .coverage
 llama_cache
 .smoke-results
+/test-results/
 .vscode
+/src/free_claude_code/assets/macos/fcc-desktop-*
+
+# ---- fork additions ----
+# secrets / credential material (never commit)
+.env.*
+*.key
+*.pem
+*.p12
 
 # OS / editor / agent-tool clutter
 .DS_Store
@@ -29,7 +31,7 @@ llama_cache
 aider/
 .file-size-ignore
 # stray root ruff config that would shadow pyproject [tool.ruff]
-ruff.toml
+/ruff.toml
 
 # generated artifacts
 .context/
@@ -38,6 +40,3 @@ ruvector.db
 error_catalog.json
 lessons.json
 packages/context-optimizer/logs/
-
-# vendored reference project (Headroom — see specs/upstream-full-rebase.md Part 2)
-docs/headroom/

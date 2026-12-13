@@ -1,0 +1,323 @@
+"""Anthropic stream state ledger."""
+
+import uuid
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from free_claude_code.core.json_types import JsonObject, JsonValue
+from free_claude_code.core.token_estimation import estimate_text_tokens
+
+from .emitter import AnthropicSseEmitter
+
+
+def _safe_usage_int(value: object) -> int:
+    return value if isinstance(value, int) else 0
+
+
+@dataclass
+class StreamBlockState:
+    """Tracked downstream Anthropic content block."""
+
+    index: int
+    block_type: str
+    tool_id: str = ""
+    name: str = ""
+    parts: list[str] = field(default_factory=list)
+    extra_content: dict[str, Any] | None = None
+
+    @property
+    def content(self) -> str:
+        return "".join(self.parts)
+
+
+@dataclass
+class StreamBlockLedger:
+    """Allocate and track Anthropic content block indexes."""
+
+    next_index: int = 0
+    text_index: int = -1
+    text_started: bool = False
+    tool_block_indexes: dict[int, int] = field(default_factory=dict)
+
+    def allocate_index(self) -> int:
+        idx = self.next_index
+        self.next_index += 1
+        return idx
+
+    def reserve_index(self, index: int) -> None:
+        self.next_index = max(self.next_index, index + 1)
+
+
+class AnthropicStreamLedger:
+    """Own mutable Anthropic stream state and produce serialized SSE events."""
+
+    def __init__(
+        self,
+        message_id: str | None,
+        model: str,
+        input_tokens: int = 0,
+        *,
+        log_raw_events: bool = False,
+    ) -> None:
+        self.message_id = message_id or f"msg_{uuid.uuid4()}"
+        self.model = model
+        self.input_tokens = input_tokens
+        self.blocks = StreamBlockLedger()
+        self._emitter = AnthropicSseEmitter(log_raw_events=log_raw_events)
+        self._text_parts: list[str] = []
+        self._thinking_parts: list[str] = []
+        self._content_blocks: dict[int, StreamBlockState] = {}
+        self.stop_reason: str | None = None
+
+    def message_start(self) -> str:
+        safe_input = _safe_usage_int(self.input_tokens)
+        return self._emitter.event(
+            "message_start",
+            {
+                "type": "message_start",
+                "message": {
+                    "id": self.message_id,
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [],
+                    "model": self.model,
+                    "stop_reason": None,
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": safe_input, "output_tokens": 1},
+                },
+            },
+        )
+
+    def message_delta(
+        self,
+        stop_reason: str,
+        output_tokens: int | None,
+        *,
+        input_tokens: int | None = None,
+        usage_fields: Mapping[str, int] | None = None,
+    ) -> str:
+        self.stop_reason = stop_reason
+        safe_in = _safe_usage_int(
+            self.input_tokens if input_tokens is None else input_tokens
+        )
+        safe_out = output_tokens if isinstance(output_tokens, int) else 0
+        usage = {"input_tokens": safe_in, "output_tokens": safe_out}
+        if usage_fields:
+            usage.update(
+                {
+                    key: value
+                    for key, value in usage_fields.items()
+                    if isinstance(value, int)
+                }
+            )
+        return self._emitter.event(
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+                "usage": usage,
+            },
+        )
+
+    def message_stop(self) -> str:
+        return self._emitter.event("message_stop", {"type": "message_stop"})
+
+    def content_block_start(
+        self, index: int, block_type: str, **kwargs: JsonValue
+    ) -> str:
+        content_block: dict[str, Any] = {"type": block_type}
+        if block_type == "thinking":
+            content_block["thinking"] = kwargs.get("thinking", "")
+        elif block_type == "text":
+            content_block["text"] = kwargs.get("text", "")
+        elif block_type == "tool_use":
+            content_block["id"] = kwargs.get("id", "")
+            content_block["name"] = kwargs.get("name", "")
+            content_block["input"] = kwargs.get("input", {})
+            extra_content = kwargs.get("extra_content")
+            if isinstance(extra_content, dict) and extra_content:
+                content_block["extra_content"] = extra_content
+        elif block_type == "redacted_thinking":
+            data = kwargs.get("data")
+            if isinstance(data, str):
+                content_block["data"] = data
+
+        self._record_block_start(index, content_block)
+        return self._emitter.event(
+            "content_block_start",
+            {
+                "type": "content_block_start",
+                "index": index,
+                "content_block": content_block,
+            },
+        )
+
+    def content_block_delta(self, index: int, delta_type: str, content: str) -> str:
+        delta: dict[str, Any] = {"type": delta_type}
+        if delta_type == "thinking_delta":
+            delta["thinking"] = content
+        elif delta_type == "signature_delta":
+            delta["signature"] = content
+        elif delta_type == "text_delta":
+            delta["text"] = content
+        elif delta_type == "input_json_delta":
+            delta["partial_json"] = content
+
+        self._record_block_delta(index, delta)
+        return self._emitter.event(
+            "content_block_delta",
+            {
+                "type": "content_block_delta",
+                "index": index,
+                "delta": delta,
+            },
+        )
+
+    def content_block_stop(self, index: int) -> str:
+        self._record_block_stop(index)
+        return self._emitter.event(
+            "content_block_stop",
+            {"type": "content_block_stop", "index": index},
+        )
+
+    def start_text_block(self) -> str:
+        self.blocks.text_index = self.blocks.allocate_index()
+        self.blocks.text_started = True
+        return self.content_block_start(self.blocks.text_index, "text")
+
+    def emit_text_delta(self, content: str) -> str:
+        return self.content_block_delta(self.blocks.text_index, "text_delta", content)
+
+    def stop_text_block(self) -> str:
+        self.blocks.text_started = False
+        return self.content_block_stop(self.blocks.text_index)
+
+    def start_tool_block(
+        self,
+        tool_index: int,
+        tool_id: str,
+        name: str,
+        *,
+        extra_content: dict[str, Any] | None = None,
+    ) -> str:
+        block_idx = self.blocks.allocate_index()
+        self.blocks.tool_block_indexes[tool_index] = block_idx
+        return self.content_block_start(
+            block_idx,
+            "tool_use",
+            id=tool_id,
+            name=name,
+            extra_content=extra_content,
+        )
+
+    def emit_tool_delta(self, tool_index: int, partial_json: str) -> str:
+        return self.content_block_delta(
+            self.blocks.tool_block_indexes[tool_index], "input_json_delta", partial_json
+        )
+
+    def stop_tool_block(self, tool_index: int) -> str:
+        return self.content_block_stop(self.blocks.tool_block_indexes[tool_index])
+
+    def tool_blocks(self) -> list[StreamBlockState]:
+        return [
+            block
+            for block in self._content_blocks.values()
+            if block.block_type == "tool_use"
+        ]
+
+    def has_emitted_tool_block(self) -> bool:
+        return bool(self.tool_blocks())
+
+    def has_content_block(self) -> bool:
+        return bool(self._content_blocks)
+
+    def final_stop_reason(self, fallback: str) -> str:
+        if fallback in ("end_turn", "tool_use"):
+            return "tool_use" if self.has_emitted_tool_block() else "end_turn"
+        return fallback
+
+    @property
+    def accumulated_text(self) -> str:
+        return "".join(self._text_parts)
+
+    @property
+    def accumulated_reasoning(self) -> str:
+        return "".join(self._thinking_parts)
+
+    def estimate_output_tokens(self) -> int:
+        text_tokens = estimate_text_tokens(self.accumulated_text)
+        reasoning_tokens = estimate_text_tokens(self.accumulated_reasoning)
+        tool_tokens = 0
+        tool_count = 0
+        for name, content in self._iter_tool_token_payloads():
+            tool_tokens += estimate_text_tokens(name)
+            tool_tokens += estimate_text_tokens(content)
+            tool_tokens += 15
+            tool_count += 1
+
+        block_count = (
+            (1 if self.accumulated_reasoning else 0)
+            + (1 if self.accumulated_text else 0)
+            + tool_count
+        )
+        return text_tokens + reasoning_tokens + tool_tokens + (block_count * 4)
+
+    def _iter_tool_token_payloads(self) -> Iterator[tuple[str, str]]:
+        for block in self.tool_blocks():
+            yield block.name, block.content
+
+    def _record_block_start(self, index: int, block: JsonObject) -> None:
+        self.blocks.reserve_index(index)
+        block_type = str(block.get("type", ""))
+        state = StreamBlockState(index=index, block_type=block_type)
+        if block_type == "tool_use":
+            tool_id = block.get("id")
+            name = block.get("name")
+            state.tool_id = tool_id if isinstance(tool_id, str) else ""
+            state.name = name if isinstance(name, str) else ""
+            extra_content = block.get("extra_content")
+            state.extra_content = (
+                extra_content if isinstance(extra_content, dict) else None
+            )
+        elif block_type == "text":
+            self.blocks.text_index = index
+            self.blocks.text_started = True
+            text = block.get("text")
+            if isinstance(text, str) and text:
+                state.parts.append(text)
+                self._text_parts.append(text)
+        elif block_type == "thinking":
+            thinking = block.get("thinking")
+            if isinstance(thinking, str) and thinking:
+                state.parts.append(thinking)
+                self._thinking_parts.append(thinking)
+        self._content_blocks[index] = state
+
+    def _record_block_delta(self, index: int, delta: dict[str, Any]) -> None:
+        state = self._content_blocks.get(index)
+        if state is None:
+            return
+        if state.block_type == "text":
+            text = delta.get("text")
+            if isinstance(text, str):
+                state.parts.append(text)
+                self._text_parts.append(text)
+        elif state.block_type == "thinking":
+            thinking = delta.get("thinking")
+            if isinstance(thinking, str):
+                state.parts.append(thinking)
+                self._thinking_parts.append(thinking)
+        elif state.block_type == "tool_use":
+            partial = delta.get("partial_json")
+            if isinstance(partial, str):
+                state.parts.append(partial)
+
+    def _record_block_stop(self, index: int) -> None:
+        state = self._content_blocks.get(index)
+        if state is not None:
+            self._clear_active_content_block(state)
+
+    def _clear_active_content_block(self, state: StreamBlockState) -> None:
+        if state.block_type == "text" and self.blocks.text_index == state.index:
+            self.blocks.text_started = False

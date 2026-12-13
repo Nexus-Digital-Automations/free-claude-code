@@ -36,8 +36,8 @@ pip install "context-optimizer[repo-index]"
 from context_optimizer import ContextOptimizer, ContextOptimizerSettings
 
 settings = ContextOptimizerSettings(
-    repo_index_enabled=True,        # off by default
-    repo_index_top_n=20,            # files in the stable prefix
+    repo_index_enabled=True,  # off by default
+    repo_index_top_n=20,  # files in the stable prefix
     repo_index_max_prefix_tokens=8_000,  # soft token cap
 )
 
@@ -321,7 +321,7 @@ format_suffix(results)  → str   # ## Relevant context markdown block
 **`RepoIndex`** — stateless class, all mutable state in module-level singletons.
 
 ```python
-_loaded_index: LoadedIndex | None       # hot-path cache
+_loaded_index: LoadedIndex | None  # hot-path cache
 _loaded_commit_hash: str | None
 ```
 
